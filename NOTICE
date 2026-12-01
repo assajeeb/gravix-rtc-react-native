@@ -1,0 +1,68 @@
+# NOTICE — gravix-rtc-react-native
+
+Copyright (c) 2026 Gravity Compile.
+
+gravix-rtc-react-native is licensed under the MIT License (`LICENSE`).
+
+## Gravity Compile code (MIT)
+
+Files that carry the header
+`// Copyright (c) 2026 Gravity Compile. MIT License; see LICENSE.`, among them:
+
+- `src/index.tsx`, `src/unsupported.ts`, `src/version.ts`, `src/native/`
+- `src/features/` (typed native-feature APIs: voice effects, room music,
+  noise suppression, singer capture, mute-releases-mic, audio scenario,
+  screen share)
+- `src/hooks/` (room hooks and `GravixRoomProvider`)
+- `src/join/` (React Native app lifecycle for `GravixJoin`)
+- `src/polyfills/sha256.ts`, `subtleHmac.ts`, `textCoding.ts`
+- `metro/` (Metro config helper)
+- `android/.../GravixRtcPackage.kt`, `ios/GravixRtc.h`, `ios/GravixRtcSetup.h`
+- `example/src/App.tsx`
+
+## Third-party components (Apache License 2.0)
+
+Some files are modified from open-source software licensed under the Apache
+License, Version 2.0. They remain under that license: its full text is in
+`LICENSES/Apache-2.0.txt`. Each of them keeps the original copyright line,
+followed by "Modifications Copyright 2026 Gravity Compile" and a reference to
+the Apache License 2.0. (The upstream package ships no NOTICE file, so there
+is no upstream attribution notice to carry over.)
+
+- `src/registerGlobals.ts`, `src/polyfills/DOMException.ts`
+- `src/audio/AudioSession.ts`, `src/audio/AudioManager.ts`
+- `src/components/VideoView.tsx`
+- `android/src/main/java/com/gravitycompile/gravixrtc/GravixRtc.kt`,
+  `GravixRtcModule.kt`, `audio/*`
+- `android/src/main/java/org/webrtc/audio/WebRtcAudioTrackHelper.kt`
+- `ios/GravixRtc.mm`, `ios/GravixRtcSetup.m`
+
+## Native audio cores (vendored from the Flutter `gravix_rtc` SDK, 0.12.2)
+
+`native/` holds one copy shared by the Android (CMake) and iOS (CocoaPods)
+builds:
+- `native/gxns` (Gravity Compile, MIT) with `third_party/rnnoise`
+  (Xiph.Org / Jean-Marc Valin, BSD-3-Clause, `COPYING`) and
+  `third_party/speexdsp` resampler (Xiph.Org / Jean-Marc Valin, BSD-3-Clause,
+  `COPYING`).
+- `native/gxfx` (Gravity Compile, MIT) with `third_party/signalsmith-*`
+  (Geraint Luff / Signalsmith Audio, MIT, `LICENSE.txt` files).
+- `android/src/main/cpp/third_party/onnxruntime` headers (Microsoft, MIT,
+  `LICENSE`); the ONNX Runtime binary is not shipped (opt-in download,
+  `gravixNsStudio`).
+- `ios/resources/ns/gxns_dfn3.mlmodelc`: DeepFilterNet3 weights (Hendrik
+  Schröter, MIT OR Apache-2.0; `DeepFilterNet-LICENSE-*`).
+
+## Dependencies (not bundled; installed by the app)
+
+- `gravix-rtc` (MIT, Gravity Compile; contains Apache-2.0 parts, see its NOTICE)
+  — the JavaScript core this package re-exports (peer dependency).
+- `react-native-webrtc` (MIT, React Native WebRTC Community) — the WebRTC
+  engine and its React Native bridge (peer dependency).
+- `org.jitsi:webrtc` / CocoaPods `JitsiWebRTC` (BSD-3-Clause, the WebRTC
+  project authors).
+- `com.github.davidliu:audioswitch` (Apache-2.0, Twilio; fork by David Liu)
+  — Android audio routing.
+- `react-native-url-polyfill` (MIT), `web-streams-polyfill` (MIT),
+  `promise.allsettled` (MIT), `array.prototype.at` (MIT),
+  `well-known-symbols` (MIT).

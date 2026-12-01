@@ -1,0 +1,1 @@
+{"version":3,"names":["iosAttach","iosAudioModule","catch"],"sourceRoot":"../../../src","sources":["ios/autoAttach.ts"],"mappings":";;AAAA;;AAEA,SAASA,SAAS,EAAEC,cAAc,QAAQ,eAAY;;AAEtD;AACA;AACA;AACA;AACA,IAAIA,cAAc,CAAC,CAAC,EAAE;EACpBD,SAAS,CAAC,CAAC,CAACE,KAAK,CAAC,MAAM,CAAC,CAAC,CAAC;AAC7B","ignoreList":[]}

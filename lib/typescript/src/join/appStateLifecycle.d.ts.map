@@ -1,0 +1,1 @@
+{"version":3,"file":"appStateLifecycle.d.ts","sourceRoot":"","sources":["../../../../src/join/appStateLifecycle.ts"],"names":[],"mappings":"AAEA,OAAO,EACL,UAAU,EACV,KAAK,iBAAiB,EACtB,KAAK,mBAAmB,EACzB,MAAM,YAAY,CAAC;AAGpB;;;;;;;;GAQG;AACH,wBAAgB,uBAAuB,IAAI,mBAAmB,CA2B7D;AAED,uFAAuF;AACvF,wBAAgB,gBAAgB,CAAC,OAAO,EAAE,iBAAiB,GAAG,UAAU,CAMvE"}

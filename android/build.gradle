@@ -1,0 +1,137 @@
+// Copyright (c) 2026 Gravity Compile. MIT License; see LICENSE.
+
+ext.GravixRtc = [
+  minSdkVersion: 24,
+  compileSdkVersion: 36,
+  // react-native-webrtc 155 declares org.jitsi:webrtc:155.+ (floating); the recorder
+  // reflection, the keep rules and the JVM contract test are checked against this
+  // exact build, so it is pinned strictly here.
+  webrtcVersion: "155.0.1",
+  // audioswitch commit of the AudioSwitchManager port.
+  audioswitchVersion: "89582c47c9a04c62f90aa5e57251af4800a62c9a",
+]
+
+ext.getExtOrDefault = { prop ->
+  if (rootProject.ext.has(prop)) {
+    return rootProject.ext.get(prop)
+  }
+  return GravixRtc[prop]
+}
+
+// Studio noise suppression (DeepFilterNet3 on a minimal ONNX Runtime, arm64-v8a, ~6 MB).
+// OFF by default in this package (the Flutter SDK bundles it): the binaries are not in
+// the npm package or the repo. Opt in with `gravixNsStudio=true` in the app's
+// gradle.properties; the four .so files are then fetched once into the build dir and
+// checked against the pinned SHA-256 below, from
+//   gravixNsStudioDir=/path/with/the/so/files   (offline / CI cache), or
+//   gravixNsStudioUrl=<base url>                (default: the public gravix_rtc repo).
+// Without it, studio mode reports studio_unavailable and RNNoise (standard) runs.
+def gravixNsStudio = (rootProject.findProperty("gravixNsStudio") ?: "false").toString().toBoolean()
+def gravixNsStudioFiles = [
+  "libgxort.so"            : "385c89a98d61cac5c93f279fec35d9b98ba43973bede6725456a47af7aa90b73",
+  "libgxns_dfn3_std.so"    : "0e4c4f4fc2c5f564528419957267f017fb3d0fc8f1bc33765d06dca67230e14d",
+  "libgxns_dfn3_bench.so"  : "c577c2960c469ad3d9c2f53d0c6dc0512a41bc5a720bcba33181daf0ace4a99a",
+  "libgxns_dfn3_ref.so"    : "28314c0ac2c1f1d9a8da5fd63941103c8c8ce48400d59a1db0f257c0fc44d16e",
+]
+def gravixNsStudioJniLibs = new File(project.layout.buildDirectory.get().asFile, "gravix-ns-studio/jniLibs")
+
+def gravixSha256 = { File f ->
+  def md = java.security.MessageDigest.getInstance("SHA-256")
+  f.eachByte(65536) { buf, n -> md.update(buf, 0, n) }
+  return md.digest().encodeHex().toString()
+}
+
+// Runs at configuration time so CMake (which links libgxort.so) finds the files.
+def gravixFetchNsStudio = {
+  def out = new File(gravixNsStudioJniLibs, "arm64-v8a")
+  out.mkdirs()
+  def dir = rootProject.findProperty("gravixNsStudioDir")
+  def base = (rootProject.findProperty("gravixNsStudioUrl") ?:
+    "https://raw.githubusercontent.com/assajeeb/gravix_rtc/v0.5.2/android/src/studio/jniLibs/arm64-v8a").toString()
+  gravixNsStudioFiles.each { name, sha ->
+    def f = new File(out, name)
+    if (f.exists() && gravixSha256(f) == sha) return
+    def tmp = new File(out, name + ".part")
+    if (dir) {
+      tmp.bytes = new File(dir.toString(), name).bytes
+    } else {
+      logger.lifecycle("gravix-rtc-react-native: downloading ${name} (studio noise suppression)")
+      new URL("${base}/${name}").withInputStream { i -> tmp.withOutputStream { o -> o << i } }
+    }
+    def got = gravixSha256(tmp)
+    if (got != sha) {
+      tmp.delete()
+      throw new GradleException("gravixNsStudio: ${name} SHA-256 ${got} != pinned ${sha}")
+    }
+    f.delete()
+    tmp.renameTo(f)
+  }
+}
+if (gravixNsStudio) gravixFetchNsStudio()
+
+apply plugin: "com.android.library"
+
+if (project.extensions.findByName("kotlin") == null) {
+  apply plugin: "kotlin-android"
+}
+
+apply plugin: "com.facebook.react"
+
+android {
+  namespace "com.gravitycompile.gravixrtc"
+
+  compileSdkVersion getExtOrDefault("compileSdkVersion")
+
+  defaultConfig {
+    minSdkVersion getExtOrDefault("minSdkVersion")
+    consumerProguardFiles "consumer-rules.pro"
+    externalNativeBuild {
+      cmake {
+        arguments "-DANDROID_STL=c++_static", "-DGXNS_STUDIO=" + (gravixNsStudio ? "ON" : "OFF"),
+          "-DGXNS_STUDIO_LIBS=" + new File(gravixNsStudioJniLibs, "arm64-v8a").absolutePath
+      }
+    }
+  }
+
+  // Native audio (noise suppression gx_ns, voice effects gxfx, studio DFN3), vendored
+  // from the Flutter SDK (gravix_rtc 0.12.2): the C cores in ../native (shared with iOS),
+  // the JNI bridges in src/main/cpp.
+  externalNativeBuild {
+    cmake {
+      path "src/main/cpp/CMakeLists.txt"
+      version "3.22.1"
+    }
+  }
+
+  sourceSets {
+    main {
+      // The studio engine's prebuilt files (arm64-v8a only), fetched above when opted in.
+      if (gravixNsStudio) jniLibs.srcDirs += gravixNsStudioJniLibs
+    }
+  }
+
+  testOptions {
+    unitTests {
+      // android.* stubs return defaults (Log, SystemClock) in the JVM tests
+      returnDefaultValues = true
+    }
+  }
+}
+
+repositories {
+  google()
+  mavenCentral()
+  // com.github.davidliu:audioswitch is only published on JitPack.
+  maven { url "https://jitpack.io" }
+}
+
+dependencies {
+  implementation "com.facebook.react:react-android"
+  implementation project(":react-native-webrtc")
+  api("org.jitsi:webrtc") {
+    version { strictly getExtOrDefault('webrtcVersion') }
+  }
+  api "com.github.davidliu:audioswitch:${getExtOrDefault('audioswitchVersion')}"
+  implementation "androidx.annotation:annotation:1.9.1"
+  testImplementation "junit:junit:4.13.2"
+}

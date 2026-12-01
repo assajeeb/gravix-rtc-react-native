@@ -1,0 +1,188 @@
+{
+  "name": "gravix-rtc-react-native",
+  "version": "0.2.0",
+  "description": "React Native SDK for Gravix Cloud real-time voice, video and live rooms (Android and iOS).",
+  "main": "./lib/module/index.js",
+  "types": "./lib/typescript/src/index.d.ts",
+  "exports": {
+    ".": {
+      "gravix-rtc-react-native-source": "./src/index.tsx",
+      "types": "./lib/typescript/src/index.d.ts",
+      "default": "./lib/module/index.js"
+    },
+    "./package.json": "./package.json",
+    "./metro": "./metro/index.js"
+  },
+  "files": [
+    "src",
+    "lib",
+    "metro",
+    "android",
+    "ios",
+    "native",
+    "CHANGELOG.md",
+    "NOTICE",
+    "LICENSES",
+    "docs",
+    "*.podspec",
+    "!ios/build",
+    "!android/build",
+    "!android/gradle",
+    "!android/gradlew",
+    "!android/gradlew.bat",
+    "!android/local.properties",
+    "!**/__tests__",
+    "!**/__fixtures__",
+    "!**/__mocks__",
+    "!**/.*",
+    "!android/src/test",
+    "!android/src/studio",
+    "!ios/tests"
+  ],
+  "scripts": {
+    "example": "yarn workspace gravix-rtc-react-native-example",
+    "clean": "del-cli android/build example/android/build example/android/app/build example/ios/build lib",
+    "prepare": "bob build",
+    "typecheck": "tsc",
+    "lint": "eslint \"**/*.{js,ts,tsx}\"",
+    "test": "jest"
+  },
+  "keywords": [
+    "react-native",
+    "ios",
+    "android",
+    "webrtc",
+    "realtime",
+    "rtc",
+    "voice",
+    "video",
+    "gravix",
+    "gravix-cloud"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/assajeeb/gravix-rtc-react-native.git"
+  },
+  "author": "Gravity Compile <support@gravixcloud.com> (https://www.gravixcloud.com)",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/assajeeb/gravix-rtc-react-native/issues"
+  },
+  "homepage": "https://www.gravixcloud.com/docs",
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/"
+  },
+  "devDependencies": {
+    "@eslint/compat": "^2.1.1",
+    "@eslint/eslintrc": "^3.3.7",
+    "@eslint/js": "^9.39.5",
+    "@react-native/babel-preset": "0.88.0",
+    "@react-native/eslint-config": "0.88.0",
+    "@react-native/jest-preset": "0.88.0",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^24",
+    "@types/react": "^19.2.0",
+    "@types/react-test-renderer": "^19",
+    "del-cli": "^8.0.1",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-ft-flow": "^3.0.11",
+    "eslint-plugin-prettier": "^5.5.7",
+    "gravix-rtc": "0.10.0",
+    "jest": "^30.2.0",
+    "prettier": "^3.9.10",
+    "react": "19.3.0",
+    "react-native": "0.88.0",
+    "react-native-builder-bob": "^0.44.1",
+    "react-native-webrtc": "155.0.1",
+    "react-test-renderer": "19.3.0",
+    "turbo": "^2.11.10",
+    "typescript": "^6.0.3"
+  },
+  "peerDependencies": {
+    "gravix-rtc": ">=0.10.0 <0.12.0",
+    "react": ">=19.0.0",
+    "react-native": ">=0.88.0",
+    "react-native-gravix-effects": "^1.4.3",
+    "react-native-gravix-effects-webrtc": "^1.4.3",
+    "react-native-webrtc": "^155.0.0"
+  },
+  "workspaces": [
+    "example"
+  ],
+  "packageManager": "yarn@4.18.1",
+  "react-native-builder-bob": {
+    "source": "src",
+    "output": "lib",
+    "targets": [
+      [
+        "module",
+        {
+          "esm": true
+        }
+      ],
+      [
+        "typescript",
+        {
+          "project": "tsconfig.build.json"
+        }
+      ]
+    ]
+  },
+  "codegenConfig": {
+    "name": "GravixRtcSpec",
+    "type": "modules",
+    "jsSrcsDir": "src/native",
+    "android": {
+      "javaPackageName": "com.gravitycompile.gravixrtc"
+    }
+  },
+  "prettier": {
+    "quoteProps": "consistent",
+    "singleQuote": true,
+    "tabWidth": 2,
+    "trailingComma": "es5",
+    "useTabs": false
+  },
+  "create-react-native-library": {
+    "type": "turbo-module",
+    "languages": "kotlin-objc",
+    "tools": [
+      "eslint"
+    ],
+    "version": "0.64.0"
+  },
+  "dependencies": {
+    "array.prototype.at": "^1.1.1",
+    "promise.allsettled": "^1.0.7",
+    "react-native-url-polyfill": "^3.0.0",
+    "web-streams-polyfill": "^4.1.0",
+    "well-known-symbols": "^4.1.0"
+  },
+  "jest": {
+    "preset": "@react-native/jest-preset",
+    "modulePathIgnorePatterns": [
+      "<rootDir>/example/node_modules",
+      "<rootDir>/lib/"
+    ],
+    "testPathIgnorePatterns": [
+      "/node_modules/",
+      "<rootDir>/lib/",
+      "<rootDir>/example/"
+    ],
+    "setupFiles": [
+      "<rootDir>/jest.setup.js"
+    ],
+    "transformIgnorePatterns": [
+      "node_modules/(?!((jest-)?react-native|@react-native(-community)?|react-native-url-polyfill|react-native-webrtc)/)"
+    ]
+  },
+  "peerDependenciesMeta": {
+    "react-native-gravix-effects": {
+      "optional": true
+    },
+    "react-native-gravix-effects-webrtc": {
+      "optional": true
+    }
+  }
+}

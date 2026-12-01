@@ -1,0 +1,176 @@
+// Copyright 2023-2026 LiveKit, Inc.
+// Modifications Copyright 2026 Gravity Compile.
+// Licensed under the Apache License, Version 2.0; see LICENSES/Apache-2.0.txt.
+
+package com.gravitycompile.gravixrtc
+
+import android.media.AudioAttributes
+import android.util.Log
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.bridge.WritableMap
+import com.gravitycompile.gravixrtc.audio.AudioDeviceKind
+import com.gravitycompile.gravixrtc.audio.AudioManagerUtils
+import com.gravitycompile.gravixrtc.audio.AudioSwitchManager
+import org.webrtc.audio.WebRtcAudioTrackHelper
+
+/**
+ * `GravixRtc` TurboModule: audio session (mode, focus, output routing) and the
+ * capability map that gates the native-only Gravix features in JS.
+ */
+class GravixRtcModule(reactContext: ReactApplicationContext) :
+    NativeGravixRtcSpec(reactContext) {
+
+    private val audioManager = AudioSwitchManager(reactContext.applicationContext).apply {
+        // room music pauses / resumes on audio focus changes (Flutter GxAudioSwitchManager)
+        audioFocusChangeListener = android.media.AudioManager.OnAudioFocusChangeListener { change ->
+            com.gravitycompile.gravixrtc.music.MusicMixerEngine.onAudioFocusChange(change)
+        }
+    }
+
+    override fun getName(): String = NAME
+
+    override fun getCapabilities(): WritableMap {
+        val features = Arguments.createMap()
+        // Native-only Gravix features. Each flips to true in the change that
+        // implements it on Android (docs/FEATURE_MATRIX.md).
+        val native = GravixNativeAudio.featureFlags()
+        for (feature in NATIVE_FEATURES) {
+            features.putBoolean(feature, native[feature] == true)
+        }
+        return Arguments.createMap().apply {
+            putString("platform", "android")
+            putString("nativeVersion", NATIVE_VERSION)
+            putBoolean("setUp", GravixRtc.isSetUp)
+            putMap("features", features)
+        }
+    }
+
+    override fun configureAudio(config: ReadableMap, promise: Promise) {
+        try {
+            applyAndroidConfig(config)
+            promise.resolve(null)
+        } catch (e: Exception) {
+            promise.reject("configureAudio", e.message, e)
+        }
+    }
+
+    private fun applyAndroidConfig(config: ReadableMap) {
+        val androidConfig = if (config.hasKey("android")) config.getMap("android") else null
+        androidConfig ?: return
+
+        if (androidConfig.hasKey("preferredOutputList")) {
+            androidConfig.getArray("preferredOutputList")?.let { list ->
+                audioManager.preferredDeviceList = list.toArrayList().mapNotNull { output ->
+                    AudioDeviceKind.fromTypeName(output as? String)?.audioDeviceClass
+                }
+            }
+        }
+
+        if (!androidConfig.hasKey("audioTypeOptions")) return
+        val options = androidConfig.getMap("audioTypeOptions") ?: return
+
+        val adm = GravixRtc.audioDeviceModule
+        val attributesBuilder = if (adm != null) {
+            AudioAttributes.Builder(WebRtcAudioTrackHelper.getAudioOutputAttributes(adm))
+        } else {
+            null
+        }
+
+        if (options.hasKey("manageAudioFocus")) {
+            audioManager.setManageAudioFocus(options.getBoolean("manageAudioFocus"))
+        }
+        options.stringOrNull("audioMode")?.let { s ->
+            AudioManagerUtils.audioModeFromString(s)?.let { audioManager.setAudioMode(it) }
+        }
+        options.stringOrNull("audioFocusMode")?.let { s ->
+            AudioManagerUtils.focusModeFromString(s)?.let { audioManager.setFocusMode(it) }
+        }
+        options.stringOrNull("audioStreamType")?.let { s ->
+            AudioManagerUtils.audioStreamTypeFromString(s)?.let { audioManager.setAudioStreamType(it) }
+        }
+        options.stringOrNull("audioAttributesUsageType")?.let { s ->
+            AudioManagerUtils.audioAttributesUsageTypeFromString(s)?.let {
+                audioManager.setAudioAttributesUsageType(it)
+                attributesBuilder?.setUsage(it)
+            }
+        }
+        options.stringOrNull("audioAttributesContentType")?.let { s ->
+            AudioManagerUtils.audioAttributesContentTypeFromString(s)?.let {
+                audioManager.setAudioAttributesContentType(it)
+                attributesBuilder?.setContentType(it)
+            }
+        }
+        if (options.hasKey("forceHandleAudioRouting")) {
+            audioManager.setForceHandleAudioRouting(options.getBoolean("forceHandleAudioRouting"))
+        }
+
+        if (adm != null && attributesBuilder != null) {
+            WebRtcAudioTrackHelper.setAudioOutputAttributes(adm, attributesBuilder.build())
+        } else {
+            Log.w(NAME, "configureAudio: GravixRtc.setup() was not called; playback attributes unchanged")
+        }
+    }
+
+    override fun startAudioSession(promise: Promise) {
+        audioManager.start()
+        promise.resolve(null)
+    }
+
+    override fun stopAudioSession(promise: Promise) {
+        audioManager.stop()
+        promise.resolve(null)
+    }
+
+    override fun getAudioOutputs(promise: Promise) {
+        val ids = audioManager.availableAudioDevices()
+            .mapNotNull { AudioDeviceKind.fromAudioDevice(it)?.typeName }
+        promise.resolve(Arguments.fromList(ids))
+    }
+
+    override fun selectAudioOutput(deviceId: String, promise: Promise) {
+        val kind = AudioDeviceKind.fromTypeName(deviceId)
+        if (kind == null) {
+            promise.reject("selectAudioOutput", "Unknown audio output '$deviceId'")
+            return
+        }
+        audioManager.selectAudioOutput(kind)
+        promise.resolve(null)
+    }
+
+    // iOS only.
+    override fun showAudioRoutePicker(promise: Promise) = promise.resolve(null)
+
+    // iOS only.
+    override fun setAppleAudioConfiguration(config: ReadableMap, promise: Promise) = promise.resolve(null)
+
+    // iOS only.
+    override fun setWebRTCAudioConfiguration(config: ReadableMap?) = Unit
+
+    override fun invalidate() {
+        audioManager.stop()
+        GravixRtc.invalidate(reactApplicationContext)
+        super.invalidate()
+    }
+
+    private fun ReadableMap.stringOrNull(key: String): String? =
+        if (hasKey(key)) getString(key) else null
+
+    companion object {
+        const val NAME = "GravixRtc"
+        const val NATIVE_VERSION = "0.2.0"
+
+        /** Keep in sync with `NATIVE_FEATURES` in src/unsupported.ts and the iOS module. */
+        val NATIVE_FEATURES = listOf(
+            "voiceEffects",
+            "roomMusic",
+            "muteReleasesMic",
+            "noiseSuppression",
+            "singerMode",
+            "audioScenario",
+            "screenShareService",
+        )
+    }
+}

@@ -1,0 +1,1 @@
+{"version":3,"file":"remoteVolume.d.ts","sourceRoot":"","sources":["../../../../src/audio/remoteVolume.ts"],"names":[],"mappings":"AAiBA,kFAAkF;AAClF,wBAAgB,sBAAsB,CAAC,MAAM,EAAE,MAAM,GAAG,IAAI,CAG3D;AAED,wBAAgB,sBAAsB,IAAI,MAAM,CAE/C;AAED,wEAAwE;AACxE,wBAAgB,wBAAwB,CAAC,KAAK,EAAE,OAAO,GAAG,IAAI,CAU7D;AAID,kGAAkG;AAClG,wBAAgB,uBAAuB,CAAC,SAAS,EAAE,OAAO,GAAG,OAAO,CAcnE"}

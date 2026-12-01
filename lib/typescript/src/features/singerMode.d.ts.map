@@ -1,0 +1,1 @@
+{"version":3,"file":"singerMode.d.ts","sourceRoot":"","sources":["../../../../src/features/singerMode.ts"],"names":[],"mappings":"AAOA;;;;;;;;;;;GAWG;AACH,MAAM,MAAM,yBAAyB,GACnC,MAAM,GAAG,KAAK,GAAG,kBAAkB,GAAG,aAAa,CAAC;AAuBtD,eAAO,MAAM,mBAAmB;IAC9B,wEAAwE;6BACzC,yBAAyB,GAAG,OAAO,CAAC,IAAI,CAAC;IAWxE,6FAA6F;2BACtE,OAAO,GAAG,OAAO,CAAC,IAAI,CAAC;CAY/C,CAAC"}
