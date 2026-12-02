@@ -1,6 +1,7 @@
 import 'well-known-symbols/Symbol.asyncIterator/auto';
 import 'well-known-symbols/Symbol.iterator/auto';
 import { type IOSAudioSessionPolicy } from './audio/AudioManager.js';
+import { type StallRecoveryConfig } from './features/publishStallRecovery.js';
 export interface RegisterGlobalsOptions {
     /**
      * iOS: let the audio engine configure and activate the AVAudioSession as
@@ -25,6 +26,28 @@ export interface RegisterGlobalsOptions {
      * hook installed, the plain core mute).
      */
     muteReleasesMic?: boolean;
+    /**
+     * Android: send the microphone processing constraints (`autoGainControl`,
+     * `noiseSuppression`, `echoCancellation`) under the `goog*` names libwebrtc
+     * reads, so a capture asked for without WebRTC AGC / NS really runs without
+     * them (Flutter parity). Default true (0.2.1); `false` is the rollback (the
+     * names go through unmapped and WebRTC's AGC / NS stay on, as in 0.2.0).
+     * No effect on iOS.
+     */
+    mapAudioConstraints?: boolean;
+    /**
+     * Android: libwebrtc's own AGC on the microphone (AGC1 FixedDigital, +9 dB
+     * with a limiter). true (default) = follow the `autoGainControl` capture
+     * option; false = always off. Needs `mapAudioConstraints`. No effect on iOS.
+     */
+    androidWebRtcAgc?: boolean;
+    /**
+     * Android: reconnect once when the camera publish is stuck at the lowest
+     * layer on a clean path (the "180p stall", see
+     * src/features/publishStallRecovery.ts). true (default), false = off
+     * (rollback), or settings to override.
+     */
+    publishStallRecovery?: boolean | Partial<StallRecoveryConfig>;
 }
 /** What the gravix-rtc core reads to tell it runs in React Native (`getReactNativeOs`). */
 export type GravixReactNativeGlobal = {

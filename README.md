@@ -4,7 +4,8 @@ Real-time voice, video and live rooms for **React Native** (Android and iOS) on
 **Gravix Cloud**. The React Native sibling of the Flutter `gravix_rtc` package
 and the web `gravix-rtc` package.
 
-> Status: 0.2.0, the first npm release. Run on Android phones (Xiaomi Redmi, Infinix)
+> Status: 0.3.0 (React Native 0.79+, old or New Architecture; camera 180p
+> stall recovery). 0.2.0 was run on Android phones (Xiaomi Redmi, Infinix)
 > on 2026-12-01: join, camera, mic, mute-releases-mic, voice effect and the
 > Gravix beauty effects, side by side with Flutter `gravix_rtc` 0.12.2. iOS is
 > build- and unit-tested only (no device run), and the beauty effects are
@@ -37,8 +38,13 @@ npm install gravix-rtc-react-native "gravix-rtc@>=0.10.0 <0.12.0" react-native-w
 move to **0.11.0** once it is published: it has the fix for muted room music
 being reported as speaking.
 
-React Native **0.88+** with the New Architecture (tested with 0.88.0, React
-19.3, Gradle 9.4, compileSdk 37). Expo Go is not supported (use a development
+React Native **0.79+**, with the New Architecture or the old one (one
+package for both). Tested: 0.88.0 New Architecture (React 19.3, Gradle 9.4,
+compileSdk 37) and 0.79.7 old architecture on Android (join, mic, audio
+features on a phone); iOS on 0.79 builds on both architectures but has not run
+on a device yet. On RN 0.79 with Xcode 27, React Native's own `fmt` pod may
+fail with consteval errors: build that pod as C++17 in your Podfile
+`post_install`. Expo Go is not supported (use a development
 build). For the beauty effects add the optional packages (Android):
 
 ```sh
@@ -69,7 +75,8 @@ npm install react-native-gravix-effects@^1.4.3 react-native-gravix-effects-webrt
 
 ### Android
 
-1. `MainApplication.kt`, in `onCreate()` before `loadReactNative(this)`:
+1. `MainApplication.kt`, in `onCreate()` before `loadReactNative(this)`
+   (on RN 0.79: right after `super.onCreate()`):
 
    ```kotlin
    import com.gravitycompile.gravixrtc.GravixRtc

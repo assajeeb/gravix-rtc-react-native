@@ -111,6 +111,13 @@ export {
 } from './features/audioScenario';
 export { GravixScreenShare } from './features/screenShare';
 export {
+  gravixPublishStallRecovery,
+  DEFAULT_STALL_RECOVERY,
+  type StallRecoveryConfig,
+  type StallRecoveryEvent,
+  type StallRecoveryMode,
+} from './features/publishStallRecovery';
+export {
   GravixBeautyEffect,
   GravixRoomCamera,
   GRAVIX_CAMERA_PUBLISH_OPTIONS,

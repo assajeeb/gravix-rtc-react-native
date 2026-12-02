@@ -24,7 +24,7 @@ class GravixRtcPackage : BaseReactPackage() {
                 false, // canOverrideExistingModule
                 false, // needsEagerInit
                 false, // isCxxModule
-                true, // isTurboModule
+                BuildConfig.IS_NEW_ARCHITECTURE_ENABLED, // isTurboModule (old arch: bridge module)
             ),
             GravixAudioModule.NAME to ReactModuleInfo(
                 GravixAudioModule.NAME,
@@ -32,7 +32,7 @@ class GravixRtcPackage : BaseReactPackage() {
                 false, // canOverrideExistingModule
                 false, // needsEagerInit
                 false, // isCxxModule
-                true, // isTurboModule
+                BuildConfig.IS_NEW_ARCHITECTURE_ENABLED, // isTurboModule (old arch: bridge module)
             ),
         )
     }

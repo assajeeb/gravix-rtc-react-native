@@ -77,6 +77,31 @@ if (project.extensions.findByName("kotlin") == null) {
 
 apply plugin: "com.facebook.react"
 
+// One package for both architectures. The React Native Gradle plugin runs codegen
+// for libraries on the old architecture too (RN 0.79 checked), so the generated
+// NativeGravixRtcSpec / NativeGravixAudioSpec (ReactContextBaseJavaModule +
+// @ReactMethod) back the modules as legacy bridge modules there. Only the module
+// info's isTurboModule follows the architecture, with the RN Gradle plugin's rule:
+// RN >= 0.82 is always the new architecture; below that, newArchEnabled (or
+// react.newArchEnabled) must be "true".
+def gravixRnVersion = {
+  def candidates = [
+    new File(projectDir, "../../react-native/package.json"),       // app/node_modules/<this>/android
+    new File(projectDir, "../node_modules/react-native/package.json"), // this repo (example workspace)
+    new File(rootProject.projectDir, "../node_modules/react-native/package.json"),
+  ]
+  def f = candidates.find { it.exists() }
+  return f ? new groovy.json.JsonSlurper().parse(f).version.toString() : null
+}()
+def gravixNewArchEnabled = {
+  def m = (gravixRnVersion ?: "") =~ /^(\d+)\.(\d+)/
+  if (m.find() && (m.group(1).toInteger() > 0 || m.group(2).toInteger() >= 82)) return true
+  def prop = rootProject.findProperty("newArchEnabled") ?: rootProject.findProperty("react.newArchEnabled")
+  // Version unknown and no property: assume the new architecture (current default).
+  if (gravixRnVersion == null && prop == null) return true
+  return (prop ?: "false").toString().toBoolean()
+}()
+
 android {
   namespace "com.gravitycompile.gravixrtc"
 
@@ -85,6 +110,7 @@ android {
   defaultConfig {
     minSdkVersion getExtOrDefault("minSdkVersion")
     consumerProguardFiles "consumer-rules.pro"
+    buildConfigField "boolean", "IS_NEW_ARCHITECTURE_ENABLED", gravixNewArchEnabled.toString()
     externalNativeBuild {
       cmake {
         arguments "-DANDROID_STL=c++_static", "-DGXNS_STUDIO=" + (gravixNsStudio ? "ON" : "OFF"),
@@ -101,6 +127,10 @@ android {
       path "src/main/cpp/CMakeLists.txt"
       version "3.22.1"
     }
+  }
+
+  buildFeatures {
+    buildConfig true
   }
 
   sourceSets {

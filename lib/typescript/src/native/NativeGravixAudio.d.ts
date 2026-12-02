@@ -9,10 +9,10 @@
  * iOS does not register this module (`TurboModuleRegistry.get` returns null).
  * Keep this file free of imports other than `react-native`.
  */
-import { type CodegenTypes, type TurboModule } from 'react-native';
+import { type TurboModule } from 'react-native';
 export interface Spec extends TurboModule {
     /** Resolves with the method's result wrapped as `{ value }`. */
-    call(method: string, args: CodegenTypes.UnsafeObject): Promise<CodegenTypes.UnsafeObject>;
+    call(method: string, args: Object): Promise<Object>;
     addListener(eventName: string): void;
     removeListeners(count: number): void;
 }

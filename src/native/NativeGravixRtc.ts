@@ -6,11 +6,15 @@
  * Keep this file free of imports other than `react-native`: the codegen parser
  * reads it statically.
  */
-import {
-  TurboModuleRegistry,
-  type CodegenTypes,
-  type TurboModule,
-} from 'react-native';
+import { TurboModuleRegistry, type TurboModule } from 'react-native';
+
+/*
+ * Free-form objects are typed as the bare `Object` (codegen:
+ * GenericObjectTypeAnnotation, same as `CodegenTypes.UnsafeObject`). RN 0.79's
+ * codegen parser does not understand the `CodegenTypes.*` namespace and RN
+ * 0.88's typings block the `react-native/Libraries/Types/CodegenTypes` deep
+ * import, so this is the one form both accept.
+ */
 
 export interface Spec extends TurboModule {
   /**
@@ -18,21 +22,21 @@ export interface Spec extends TurboModule {
    * A feature flips to true once its native implementation lands; the JS stubs
    * read this map (see `src/unsupported.ts`).
    */
-  getCapabilities(): CodegenTypes.UnsafeObject;
+  getCapabilities(): Object;
 
-  configureAudio(config: CodegenTypes.UnsafeObject): Promise<void>;
+  configureAudio(config: Object): Promise<void>;
   startAudioSession(): Promise<void>;
   stopAudioSession(): Promise<void>;
   getAudioOutputs(): Promise<string[]>;
   selectAudioOutput(deviceId: string): Promise<void>;
   showAudioRoutePicker(): Promise<void>;
-  setAppleAudioConfiguration(config: CodegenTypes.UnsafeObject): Promise<void>;
+  setAppleAudioConfiguration(config: Object): Promise<void>;
   /**
    * iOS: the AVAudioSession configuration WebRTC's audio unit applies when
    * audio starts (`RTCAudioSessionConfiguration.webRTCConfiguration`); null =
    * the setup default. No-op on Android.
    */
-  setWebRTCAudioConfiguration(config: CodegenTypes.UnsafeObject | null): void;
+  setWebRTCAudioConfiguration(config: Object | null): void;
 }
 
 export default TurboModuleRegistry.get<Spec>('GravixRtc');

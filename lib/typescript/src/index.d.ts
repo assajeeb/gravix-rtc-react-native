@@ -29,6 +29,7 @@ export { GravixSingerCapture, type GravixSingerCaptureSource, } from './features
 export { GravixMicRelease, type GravixRecorderState, } from './features/micRelease.js';
 export { gravixUseAudioScenario, type GravixAudioScenario, } from './features/audioScenario.js';
 export { GravixScreenShare } from './features/screenShare.js';
+export { gravixPublishStallRecovery, DEFAULT_STALL_RECOVERY, type StallRecoveryConfig, type StallRecoveryEvent, type StallRecoveryMode, } from './features/publishStallRecovery.js';
 export { GravixBeautyEffect, GravixRoomCamera, GRAVIX_CAMERA_PUBLISH_OPTIONS, gravixEffects, type GravixBeautyEffectOptions, type GravixCameraEffect, type GravixCameraOpenOptions, type GravixCameraPosition, type GravixEffectsCameraLike, type GravixEffectsModuleLike, type GravixEffectsOutputLike, type GravixPackAvailabilityLike, type GravixRoomCameraOptions, type GravixRoomCameraState, type GravixVideoEffect, type GravixVideoEffectTarget, } from './features/beauty.js';
 export { GRAVIX_RTC_RN_VERSION } from './version.js';
 /** Android native audio, low level (Flutter channel methods); the feature classes above use it. */

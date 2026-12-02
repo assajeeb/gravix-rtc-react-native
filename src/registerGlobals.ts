@@ -20,6 +20,12 @@ import {
 import { Room } from 'gravix-rtc';
 import { installRemoteVolumeHook } from './audio/remoteVolume';
 import { gravixRoomMicPolicy, installRoomMicHooks } from './micPolicy';
+import {
+  gravixPublishStallRecovery,
+  installPublishStallRecovery,
+  type StallRecoveryConfig,
+} from './features/publishStallRecovery';
+import { installAndroidCaptureConstraints } from './android/captureConstraints';
 import { installDOMException } from './polyfills/DOMException';
 import { installSubtleHmacShim } from './polyfills/subtleHmac';
 import { installTextCoding } from './polyfills/textCoding';
@@ -48,6 +54,28 @@ export interface RegisterGlobalsOptions {
    * hook installed, the plain core mute).
    */
   muteReleasesMic?: boolean;
+  /**
+   * Android: send the microphone processing constraints (`autoGainControl`,
+   * `noiseSuppression`, `echoCancellation`) under the `goog*` names libwebrtc
+   * reads, so a capture asked for without WebRTC AGC / NS really runs without
+   * them (Flutter parity). Default true (0.2.1); `false` is the rollback (the
+   * names go through unmapped and WebRTC's AGC / NS stay on, as in 0.2.0).
+   * No effect on iOS.
+   */
+  mapAudioConstraints?: boolean;
+  /**
+   * Android: libwebrtc's own AGC on the microphone (AGC1 FixedDigital, +9 dB
+   * with a limiter). true (default) = follow the `autoGainControl` capture
+   * option; false = always off. Needs `mapAudioConstraints`. No effect on iOS.
+   */
+  androidWebRtcAgc?: boolean;
+  /**
+   * Android: reconnect once when the camera publish is stuck at the lowest
+   * layer on a clean path (the "180p stall", see
+   * src/features/publishStallRecovery.ts). true (default), false = off
+   * (rollback), or settings to override.
+   */
+  publishStallRecovery?: boolean | Partial<StallRecoveryConfig>;
 }
 
 /** What the gravix-rtc core reads to tell it runs in React Native (`getReactNativeOs`). */
@@ -69,6 +97,9 @@ export function registerGlobals(options: RegisterGlobalsOptions = {}): void {
     preferSpeakerOutput: true,
     cryptoHmacShim: true,
     muteReleasesMic: true,
+    mapAudioConstraints: true,
+    androidWebRtcAgc: true,
+    publishStallRecovery: true as boolean | Partial<StallRecoveryConfig>,
     ...options,
   };
   if (registered) return;
@@ -76,6 +107,8 @@ export function registerGlobals(options: RegisterGlobalsOptions = {}): void {
 
   installDOMException();
   webrtcRegisterGlobals();
+  if (opts.mapAudioConstraints && Platform.OS === 'android')
+    installAndroidCaptureConstraints({ webrtcAgc: opts.androidWebRtcAgc });
   if (opts.autoConfigureAudioSession) {
     setupIOSAudioManagement(
       opts.preferSpeakerOutput,
@@ -100,6 +133,16 @@ export function registerGlobals(options: RegisterGlobalsOptions = {}): void {
   gravixRoomMicPolicy.releasesMic = opts.muteReleasesMic;
   if (opts.muteReleasesMic) installRoomMicHooks(Room);
   installRemoteVolumeHook(Room);
+  if (opts.publishStallRecovery !== false && Platform.OS === 'android') {
+    if (typeof opts.publishStallRecovery === 'object')
+      Object.assign(
+        gravixPublishStallRecovery.config,
+        opts.publishStallRecovery
+      );
+    installPublishStallRecovery(Room);
+  } else {
+    gravixPublishStallRecovery.config.enabled = false;
+  }
   shimWebStreams();
 }
 

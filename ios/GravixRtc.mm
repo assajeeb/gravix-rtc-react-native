@@ -18,7 +18,7 @@
 #define GX_ALLOW_BLUETOOTH_HFP AVAudioSessionCategoryOptionAllowBluetooth
 #endif
 
-static NSString *const kGravixNativeVersion = @"0.2.0";
+static NSString *const kGravixNativeVersion = @"0.3.0";
 
 /// Keep in sync with NATIVE_FEATURES in src/unsupported.ts and the Android module.
 static NSArray<NSString *> *GravixNativeFeatures(void)
@@ -86,12 +86,33 @@ static AVAudioSessionCategoryOptions GravixAudioCategoryOptionsFromStrings(NSArr
 @implementation GravixRtc
 
 
-+ (NSString *)moduleName
+// Registers the bridge module (old architecture) and defines +moduleName; on the
+// new architecture the TurboModule manager resolves the same name.
+RCT_EXPORT_MODULE(GravixRtc)
+
++ (BOOL)requiresMainQueueSetup
 {
-  return @"GravixRtc";
+  return NO;
 }
 
+// The methods below are RCT_EXPORT_METHOD so the old architecture's bridge sees
+// them; the selectors are the NativeGravixRtcSpec ones, so on the new
+// architecture they are the same TurboModule methods as before.
+
+#ifdef RCT_NEW_ARCH_ENABLED
 - (NSDictionary *)getCapabilities
+{
+  return [self gravixCapabilities];
+}
+#else
+// Synchronous in the spec (returns the map, not a promise).
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(getCapabilities)
+{
+  return [self gravixCapabilities];
+}
+#endif
+
+- (NSDictionary *)gravixCapabilities
 {
   NSMutableDictionary *features = [NSMutableDictionary dictionary];
   for (NSString *feature in GravixNativeFeatures()) {
@@ -117,9 +138,9 @@ static AVAudioSessionCategoryOptions GravixAudioCategoryOptionsFromStrings(NSArr
   };
 }
 
-- (void)configureAudio:(NSDictionary *)config
-               resolve:(RCTPromiseResolveBlock)resolve
-                reject:(RCTPromiseRejectBlock)reject
+RCT_EXPORT_METHOD(configureAudio:(NSDictionary *)config
+                  resolve:(RCTPromiseResolveBlock)resolve
+                   reject:(RCTPromiseRejectBlock)reject)
 {
   NSDictionary *ios = [config[@"ios"] isKindOfClass:[NSDictionary class]] ? config[@"ios"] : nil;
   if (ios == nil) {
@@ -143,12 +164,12 @@ static AVAudioSessionCategoryOptions GravixAudioCategoryOptionsFromStrings(NSArr
   resolve(nil);
 }
 
-- (void)startAudioSession:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+RCT_EXPORT_METHOD(startAudioSession:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
 {
   [self setSessionActive:YES resolve:resolve reject:reject];
 }
 
-- (void)stopAudioSession:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+RCT_EXPORT_METHOD(stopAudioSession:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
 {
   [self setSessionActive:NO resolve:resolve reject:reject];
 }
@@ -167,14 +188,14 @@ static AVAudioSessionCategoryOptions GravixAudioCategoryOptionsFromStrings(NSArr
   }
 }
 
-- (void)getAudioOutputs:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+RCT_EXPORT_METHOD(getAudioOutputs:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
 {
   resolve(@[ @"default", @"force_speaker" ]);
 }
 
-- (void)selectAudioOutput:(NSString *)deviceId
+RCT_EXPORT_METHOD(selectAudioOutput:(NSString *)deviceId
                   resolve:(RCTPromiseResolveBlock)resolve
-                   reject:(RCTPromiseRejectBlock)reject
+                   reject:(RCTPromiseRejectBlock)reject)
 {
   AVAudioSession *session = [AVAudioSession sharedInstance];
   NSError *error = nil;
@@ -194,7 +215,7 @@ static AVAudioSessionCategoryOptions GravixAudioCategoryOptionsFromStrings(NSArr
   }
 }
 
-- (void)showAudioRoutePicker:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+RCT_EXPORT_METHOD(showAudioRoutePicker:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
 {
   dispatch_async(dispatch_get_main_queue(), ^{
     AVRoutePickerView *picker = [[AVRoutePickerView alloc] init];
@@ -208,9 +229,9 @@ static AVAudioSessionCategoryOptions GravixAudioCategoryOptionsFromStrings(NSArr
   });
 }
 
-- (void)setAppleAudioConfiguration:(NSDictionary *)configuration
-                           resolve:(RCTPromiseResolveBlock)resolve
-                            reject:(RCTPromiseRejectBlock)reject
+RCT_EXPORT_METHOD(setAppleAudioConfiguration:(NSDictionary *)configuration
+                  resolve:(RCTPromiseResolveBlock)resolve
+                   reject:(RCTPromiseRejectBlock)reject)
 {
   RTCAudioSession *session = [RTCAudioSession sharedInstance];
   RTCAudioSessionConfiguration *config = [RTCAudioSessionConfiguration webRTCConfiguration];
@@ -237,7 +258,7 @@ static AVAudioSessionCategoryOptions GravixAudioCategoryOptionsFromStrings(NSArr
   }
 }
 
-- (void)setWebRTCAudioConfiguration:(NSDictionary *)configuration
+RCT_EXPORT_METHOD(setWebRTCAudioConfiguration:(NSDictionary *)configuration)
 {
   // The session WebRTC's audio unit applies when it starts (RTCAudioSession
   // webRTCConfiguration). nil / empty: the GravixRtcSetup default.
@@ -264,10 +285,12 @@ static AVAudioSessionCategoryOptions GravixAudioCategoryOptionsFromStrings(NSArr
   [RTCAudioSessionConfiguration setWebRTCConfiguration:config];
 }
 
+#ifdef RCT_NEW_ARCH_ENABLED
 - (std::shared_ptr<facebook::react::TurboModule>)getTurboModule:
     (const facebook::react::ObjCTurboModule::InitParams &)params
 {
   return std::make_shared<facebook::react::NativeGravixRtcSpecJSI>(params);
 }
+#endif
 
 @end

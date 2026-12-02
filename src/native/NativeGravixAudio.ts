@@ -11,18 +11,19 @@
  * iOS does not register this module (`TurboModuleRegistry.get` returns null).
  * Keep this file free of imports other than `react-native`.
  */
-import {
-  TurboModuleRegistry,
-  type CodegenTypes,
-  type TurboModule,
-} from 'react-native';
+import { TurboModuleRegistry, type TurboModule } from 'react-native';
+
+/*
+ * Free-form objects are typed as the bare `Object` (codegen:
+ * GenericObjectTypeAnnotation, same as `CodegenTypes.UnsafeObject`). RN 0.79's
+ * codegen parser does not understand the `CodegenTypes.*` namespace and RN
+ * 0.88's typings block the `react-native/Libraries/Types/CodegenTypes` deep
+ * import, so this is the one form both accept.
+ */
 
 export interface Spec extends TurboModule {
   /** Resolves with the method's result wrapped as `{ value }`. */
-  call(
-    method: string,
-    args: CodegenTypes.UnsafeObject
-  ): Promise<CodegenTypes.UnsafeObject>;
+  call(method: string, args: Object): Promise<Object>;
   addListener(eventName: string): void;
   removeListeners(count: number): void;
 }

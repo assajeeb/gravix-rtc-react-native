@@ -1,5 +1,71 @@
 # Changelog
 
+## 0.3.0 (2026-12-02)
+
+- React Native 0.79+ and the old architecture: one package now works on both
+  architectures (peer `react-native` >=0.79.0, was >=0.88.0). Android: the
+  modules register as TurboModules only when the app builds with the New
+  Architecture (`BuildConfig.IS_NEW_ARCHITECTURE_ENABLED`, same rule as the RN
+  Gradle plugin). iOS: a bridge module path (`RCT_EXPORT_MODULE`) when
+  `RCT_NEW_ARCH_ENABLED` is off. Codegen specs use the bare `Object` type (RN
+  0.79's codegen rejects `CodegenTypes.UnsafeObject`; same schema on 0.88).
+  Verified 2026-12-02 on a Redmi: RN 0.79.7 old architecture, release build:
+  modules load through the bridge, `GravixRtc.setup` reports all audio
+  features, join, mic published and heard by a web peer. RN 0.88 New
+  Architecture example: join, mute/unmute, voice effect, leave. iOS: builds on
+  0.79 old and new architecture (simulator SDK), not run. The optional beauty
+  packages (`react-native-gravix-effects*`) need their next release for RN
+  0.79 (done on their branch, verified on 0.79.7 old and 0.88.1 new
+  architecture; 1.4.3 still needs 0.88).
+- Android: the 180p publish stall is now recovered after the fact (a
+  mitigation, not a root-cause fix). When the camera has been publishing for a
+  few seconds with a bandwidth estimate under 400 kbps while the path is clean
+  (RTT up to 0.3 s, no loss on the layers that are sending), the SDK runs a full
+  reconnect, and a second one if the stall comes back (`maxRecoveries`,
+  default 2). The fresh connection measures the now fast link. What the
+  libwebrtc logs show: in the stuck joins the start probe is received at
+  ~188 kbps (the same rate, within about 1%, across joins hours apart and for
+  short and long probes), and once the link is fast the probe controller never
+  probes again ("Not sending probe in bandwidth limited state"). Why the first
+  second is that slow is still open; it looks specific to the Redmi (an
+  Infinix on the same Wi-Fi and room: 0 of 8 joins stalled, no RTT spike). Probe field trials were
+  inconclusive (one run each); `p1:0` aborted libwebrtc once. A resume
+  reconnect (ICE restart) keeps the stuck estimate. Measured 2026-12-02 on a
+  Redmi over Wi-Fi with a Chrome viewer, 12 joins per arm: recovery on, 8 joins
+  started stuck and all 8 ended at 540p (viewer-confirmed, 180p for 14 s with
+  one try or 24 s with two); recovery off, 4 of 12 stayed at 180p for the whole
+  call. No reconnect fired on a healthy join. Cost per try: the room is
+  `reconnecting` for about 2.5 s (RoomEvent Reconnecting / Reconnected; remote
+  participants are kept), with a short media gap. Viewers keep the participant
+  and see the track re-subscribe. Whether the server counts a try as a new join
+  (webhooks, analytics) is not checked. On an uplink that really is slow
+  (under 400 kbps with a clean RTT) every camera publish costs up to two tries.
+  Safety checks (Infinix, 3 joins each): forced on a healthy link, exactly two
+  tries per join, the call went on and viewers kept 540p; camera off/on
+  mid-call on a healthy link, no try. Mute across a try (Redmi, forced, 2
+  joins x 2 tries): the mic stays muted, the recorder comes back released and
+  unmute sends audio again. Not checked: room music across a try. Rollback:
+  `registerGlobals({ publishStallRecovery: false })`; settings and events:
+  `gravixPublishStallRecovery`.
+- Speakerphone acoustic loop (0.2.0 known issue), measured again on
+  2026-12-02 with Flutter and React Native interleaved in the same session
+  (Redmi, far end loud on the same desk, 5 rounds each, twice): the gap is much
+  smaller than the 0.2.0 note says. Seconds above -6 dBFS per 90 s run:
+  Flutter 3, 5, 4, 1, 6 and 2, 3, 0, 20, 2; React Native 4, 9, 7, 4, 6 and
+  3, 2, 5, 3, 12 (the 0.2.0 numbers came from different days and volumes).
+  React Native is louder mostly right after an unmute (React Native stops and
+  restarts the same recorder on mute, Flutter opens a new one), but the
+  numbers vary a lot between runs. Not fixed: re-arming the platform AEC / NS
+  and opening a new recorder on unmute were both tried and not shipped. A
+  third session (2026-12-02, 6 rounds of 90 s, interleaved) gave seconds above
+  -6 dBFS: Flutter 115 in total (21 after unmute), React Native as shipped 96
+  (28), React Native with a new recorder on unmute 153 (32). React Native as
+  shipped is no louder than Flutter there; the new recorder is worse. WebRTC's AGC, noise suppression and the capture seam were ruled
+  out earlier.
+- Android: microphone processing options are sent under the `goog*` names
+  libwebrtc 155 reads (`autoGainControl` etc. were ignored before). Rollback:
+  `registerGlobals({ mapAudioConstraints: false })`.
+
 ## 0.2.0 (2026-12-01)
 
 The first version for npm (0.1.0 was never published); it has everything
