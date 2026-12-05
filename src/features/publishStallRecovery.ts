@@ -1,25 +1,43 @@
 // Copyright (c) 2026 Gravity Compile. MIT License; see LICENSE.
 
+import { asMap, gravixAndroidAudioBridge } from '../android/nativeAudio';
+
 /**
  * Camera publish stuck at the lowest layer (the "180p stall").
  *
- * Measured on a Redmi (Wi-Fi, 2026-12-01/02, ~1/3 of joins): for the first
- * second of a join the uplink delivers ~190 kbps, so GoogCC's start probe
- * (sent at 0.9/1.8 Mbps) is measured at ~190 kbps and the estimate drops there.
- * The link then speeds up to ~2 Mbps, but the sender is app-limited at 180p
- * (~110 kbps), the estimate can only grow to ~1.5x what is sent, and the probe
- * controller refuses to probe ("Not sending probe in bandwidth limited state").
- * Video stays at 180p for the whole call. Gentler start probes (longer probes,
- * repeated initial probing) still measured ~190 kbps and stalled.
+ * Measured on a Redmi (Wi-Fi, 2026-12-01..03, 1/3 to 7/8 of joins): the
+ * media flow of a stuck join carries only ~190 kbps. The start probe leaves in
+ * 11-17 ms but reaches the SFU spread at ~190 kbps, its feedback comes ~1 s
+ * late, and the start burst queues (RTT 0.7-3.7 s in the first 6 s; clean
+ * joins 0.06-0.17 s). Holding 600 kbps on such a flow for 4 s (2026-12-03)
+ * pushed RTT to 7-9 s and the estimate to 30 kbps: the estimate is right and
+ * the cap lasts, it is not a probe-controller artefact. Gateway pings during
+ * stuck joins stayed at 2-100 ms, so the cap belongs to this connection, not to
+ * the link. It is not per 5-tuple: an ICE restart (new local and SFU ports) kept
+ * it in 0 of 3 runs, and adding a re-seed of the estimator recovered 2 of 4. A new
+ * peer connection (full reconnect) gets the full ~2 Mbps every time. Where it sits
+ * (the phone's sender or the SFU's receive side for this peer connection) is
+ * open. Re-seeding only the estimator on the same flow (setBitrate start)
+ * changed nothing.
  *
  * Recovery: when the camera has sent for a while with a low estimate but a
- * clean path (low RTT, no loss: the link is not what holds it back), reconnect,
- * which starts a fresh estimator on the now fast link. At most `maxRecoveries`
+ * clean path (low RTT, no loss), reconnect: a new connection is a new flow,
+ * with a fresh estimator. At most `maxRecoveries`
  * (default 2) per room. On a link that really is slow this costs up to two
  * reconnects (~2.5 s each) and the call goes on at the same quality. Rollback: `registerGlobals({ publishStallRecovery: false })`.
+ *
+ * `iceRestartFirst` (off by default, 2026-12-03): the first action is an ICE
+ * restart instead (new candidates, so new local ports = a new flow, and the
+ * route change resets the estimator), with no rejoin and no republish. When the
+ * stall is still there after `graceMs` + `samplesToAct` samples, the full
+ * reconnect follows. One ICE restart per room. Measured 2026-12-03: the
+ * restart moves to a new 5-tuple, but WebRTC does not count a port change as a
+ * route change, so the estimate stays at the stuck value; `iceRestartStartBps`
+ * then re-seeds the estimator on the new flow (PeerConnection.setBitrate start).
  */
 
 export type StallRecoveryMode = 'full-reconnect' | 'resume-reconnect';
+export type StallRecoveryAction = StallRecoveryMode | 'ice-restart';
 
 export interface StallRecoveryConfig {
   enabled: boolean;
@@ -45,6 +63,10 @@ export interface StallRecoveryConfig {
    * too (seen 1 of 3 on the Redmi), so a second try is allowed by default.
    */
   maxRecoveries: number;
+  /** Try one ICE restart (same connection, new flow) before `mode`. Default false. */
+  iceRestartFirst: boolean;
+  /** After the ICE restart, re-seed the send estimate at this start rate (bps); 0 = no. */
+  iceRestartStartBps: number;
 }
 
 export const DEFAULT_STALL_RECOVERY: StallRecoveryConfig = {
@@ -59,6 +81,8 @@ export const DEFAULT_STALL_RECOVERY: StallRecoveryConfig = {
   graceMs: 3000,
   watchMs: 45_000,
   maxRecoveries: 2,
+  iceRestartFirst: false,
+  iceRestartStartBps: 1_000_000,
 };
 
 export interface StallSample {
@@ -87,6 +111,8 @@ export function isStalledSample(
 
 type StatsReport = { forEach(fn: (r: Record<string, unknown>) => void): void };
 interface SenderLike {
+  /** react-native-webrtc: the owning peer connection. */
+  _peerConnectionId?: number;
   getStats(): Promise<StatsReport>;
   getParameters(): { encodings?: Array<Record<string, unknown>> };
 }
@@ -146,13 +172,16 @@ export async function sampleSender(
 export type StallRecoveryEvent =
   | { type: 'watch'; room: unknown }
   | { type: 'stalled'; room: unknown; sample: StallSample; count: number }
-  | { type: 'recover'; room: unknown; mode: StallRecoveryMode }
+  | { type: 'recover'; room: unknown; mode: StallRecoveryAction }
   | { type: 'recover_failed'; room: unknown; error: string }
+  | { type: 'reseed'; room: unknown; ok: boolean; error?: string }
   | { type: 'stop'; room: unknown; reason: string };
 
 interface RoomLike {
   state?: string;
   simulateScenario?(scenario: string): Promise<void>;
+  /** gravix-rtc internals: an ICE restart of the publisher (and subscriber) transport. */
+  engine?: { pcManager?: { triggerIceRestart?(): Promise<void> } };
 }
 
 interface PublicationLike {
@@ -164,6 +193,7 @@ interface PublicationLike {
 const listeners = new Set<(e: StallRecoveryEvent) => void>();
 const recoveries = new WeakMap<object, number>();
 const watching = new WeakSet<object>();
+const iceRestarted = new WeakSet<object>();
 
 function emit(e: StallRecoveryEvent): void {
   const rest: Record<string, unknown> = { ...e };
@@ -185,6 +215,22 @@ export const gravixPublishStallRecovery = {
   onEvent(fn: (e: StallRecoveryEvent) => void): () => void {
     listeners.add(fn);
     return () => listeners.delete(fn);
+  },
+
+  /**
+   * Re-seeds the send estimate of [sender]'s peer connection (Android native
+   * `reseedSendBitrate`). @internal replaceable in tests.
+   */
+  async reseed(sender: SenderLike, startBps: number): Promise<boolean> {
+    const b = gravixAndroidAudioBridge();
+    if (!b || sender._peerConnectionId === undefined) return false;
+    const r = asMap(
+      await b.call('reseedSendBitrate', {
+        pcId: sender._peerConnectionId,
+        startBps,
+      })
+    );
+    return r?.ok === true;
   },
 
   /** Room event tap (installed with the other room hooks). Never throws. */
@@ -232,10 +278,66 @@ export const gravixPublishStallRecovery = {
           emit({ type: 'stop', room, reason: `stats: ${String(e)}` });
           return;
         }
+        // The stats read can span a leave or a switch-off: check again before the
+        // sample counts (Fable review 2026-12-05, same fix as gravix_rtc 0.12.4).
+        if (!this.config.enabled) {
+          emit({ type: 'stop', room, reason: 'disabled' });
+          return;
+        }
+        if (room.state && room.state !== 'connected') {
+          emit({ type: 'stop', room, reason: `room ${room.state}` });
+          return;
+        }
         if (isStalledSample(s, cfg)) {
           count += 1;
           emit({ type: 'stalled', room, sample: s, count });
           if (count >= cfg.samplesToAct) {
+            const pcm = room.engine?.pcManager;
+            if (
+              cfg.iceRestartFirst &&
+              !iceRestarted.has(key) &&
+              typeof pcm?.triggerIceRestart === 'function'
+            ) {
+              iceRestarted.add(key);
+              emit({ type: 'recover', room, mode: 'ice-restart' });
+              let restarted = true;
+              try {
+                await pcm.triggerIceRestart();
+              } catch (e) {
+                restarted = false;
+                emit({ type: 'recover_failed', room, error: String(e) });
+              }
+              if (restarted && cfg.iceRestartStartBps > 0) {
+                await sleep(1000); // the new pair is selected ~0.3 s after the offer
+                try {
+                  const r = await this.reseed(sender, cfg.iceRestartStartBps);
+                  emit({ type: 'reseed', room, ok: r });
+                } catch (e) {
+                  emit({ type: 'reseed', room, ok: false, error: String(e) });
+                }
+              }
+              if (restarted) {
+                // watch the new flow; the full reconnect follows if it is still stuck
+                count = 0;
+                prevBytes.clear();
+                await sleep(cfg.graceMs);
+                continue;
+              }
+            }
+            if (
+              !this.config.enabled ||
+              (room.state && room.state !== 'connected')
+            ) {
+              emit({
+                type: 'stop',
+                room,
+                reason:
+                  room.state && room.state !== 'connected'
+                    ? `room ${room.state}`
+                    : 'disabled',
+              });
+              return;
+            }
             recoveries.set(key, (recoveries.get(key) ?? 0) + 1);
             if (typeof room.simulateScenario !== 'function') {
               emit({ type: 'recover_failed', room, error: 'no reconnect' });

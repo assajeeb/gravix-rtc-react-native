@@ -3,6 +3,7 @@
 import type { Room } from 'gravix-rtc';
 import { androidAudioFor } from '../android/bindings';
 import { gravixMicMute } from '../android/micMute';
+import { gravixAndroidAudioBridge } from '../android/nativeAudio';
 import { gravixRoomMicPolicy } from '../micPolicy';
 import { unsupported, unsupportedAsync } from '../unsupported';
 import {
@@ -61,6 +62,20 @@ export const GravixMicRelease = {
     if (!iosFeature('muteReleasesMic'))
       return unsupportedAsync('muteReleasesMic', 'setMuteReleasesMic');
     gravixRoomMicPolicy.releasesMic = on;
+  },
+
+  /**
+   * Android: while a mute holds the recorder closed (no song), WebRTC gets no audio
+   * frames at all (its echo canceller / gain control pause, as when Flutter stops
+   * the track) instead of clocked silence. Default true; false = 0.3.0 behaviour.
+   * Resolves false where it does not apply (iOS, no native module).
+   */
+  async setHoldWhileMuted(on: boolean): Promise<boolean> {
+    const b = androidAudioFor('muteReleasesMic')
+      ? gravixAndroidAudioBridge()
+      : null;
+    if (!b) return false;
+    return (await b.call('setMuteCloseHold', { on })) === on;
   },
 
   /** Whether a mute releases the mic (default true, as Flutter 0.12.1+). */

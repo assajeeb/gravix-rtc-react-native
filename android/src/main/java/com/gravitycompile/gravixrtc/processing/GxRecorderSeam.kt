@@ -64,6 +64,16 @@ internal object GxRecorderSeam {
   @Volatile
   var closedByMute = false
 
+  /**
+   * While [closedByMute] holds (no music release, no song): read() waits instead of
+   * clocking silence, so WebRTC's audio processing (AEC / AGC / NS) gets no frames for
+   * the mute, as when Flutter stops the track (stopAudioCaptureOnMute). 12 s of digital
+   * silence through the APM made the first seconds after an unmute louder in the
+   * acoustic-loop test (Redmi 2026-12-03). Rollback: false (silence clocked, as 0.3.0).
+   */
+  @Volatile
+  var holdWhileMuteClosed = true
+
   /** The engine mute (user mute + other-app auto mute), applied to the voice before the mix. */
   @Volatile
   var engineMuted = false
@@ -272,6 +282,30 @@ internal object GxRecorderSeam {
     null
   }
 
+  /**
+   * [holdWhileMuteClosed]: the hardware recorder stops and the record thread waits here
+   * until the unmute, a song (its mixer needs the clock), a music release or WebRTC
+   * stopping the thread (its keepAlive flag; stopRecording joins the thread).
+   */
+  private fun holdWhileMuted(r: GxAudioRecord) {
+    try {
+      if (r.recordingState == AudioRecord.RECORDSTATE_RECORDING) r.stop()
+    } catch (t: Throwable) {
+      logOnce("recorder stop failed", t)
+    }
+    val thread = Thread.currentThread()
+    val keepAlive = try {
+      thread.javaClass.getDeclaredField("keepAlive").apply { isAccessible = true }
+    } catch (_: Throwable) {
+      return // not WebRTC's record thread: never block it
+    }
+    while (closedByMute && !released && holdWhileMuteClosed && !MusicMixerEngine.isActive()) {
+      val alive = try { keepAlive.getBoolean(thread) } catch (_: Throwable) { false }
+      if (!alive) return
+      SystemClock.sleep(10)
+    }
+  }
+
   /** GxAudioRecord.read: see the class comment for the steps. Never throws. */
   fun read(rec: GxAudioRecord, buf: ByteBuffer, size: Int, mode: Int?): Int {
     var r = rec
@@ -280,6 +314,7 @@ internal object GxRecorderSeam {
     } catch (t: Throwable) {
       logOnce("source switch failed", t)
     }
+    if (holdWhileMuteClosed && closedByMute && !released) holdWhileMuted(r)
     var bytesRead: Int
     if (wantsClosed()) {
       try {

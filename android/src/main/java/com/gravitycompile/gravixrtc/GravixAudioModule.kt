@@ -33,6 +33,12 @@ class GravixAudioModule(reactContext: ReactApplicationContext) : NativeGravixAud
 
   override fun call(method: String, args: ReadableMap, promise: Promise) {
     if (method == "setAudioProcessingOptions") return setAudioProcessingOptions(args.toHashMap(), promise)
+    if (method == "reseedSendBitrate") {
+      // publish stall recovery after an ICE restart (src/features/publishStallRecovery.ts)
+      val pcId = (args.toHashMap()["pcId"] as? Number)?.toInt() ?: return promise.reject("INVALID_ARGUMENT", "pcId is required")
+      val start = (args.toHashMap()["startBps"] as? Number)?.toInt() ?: 0
+      return promise.resolve(wrap(GxSendBitrate.reseed(reactApplicationContext, pcId, start)))
+    }
     GravixNativeAudio.call(
       method,
       args.toHashMap(),

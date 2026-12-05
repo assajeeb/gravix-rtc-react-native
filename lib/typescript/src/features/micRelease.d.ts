@@ -10,6 +10,13 @@ export declare const GravixMicRelease: {
      * audio device.
      */
     setMuteReleasesMic(on: boolean): Promise<void>;
+    /**
+     * Android: while a mute holds the recorder closed (no song), WebRTC gets no audio
+     * frames at all (its echo canceller / gain control pause, as when Flutter stops
+     * the track) instead of clocked silence. Default true; false = 0.3.0 behaviour.
+     * Resolves false where it does not apply (iOS, no native module).
+     */
+    setHoldWhileMuted(on: boolean): Promise<boolean>;
     /** Whether a mute releases the mic (default true, as Flutter 0.12.1+). */
     readonly muteReleasesMic: boolean;
     /** The local mic is muted: the core mute or an Android voice-only music mute. */

@@ -2,6 +2,7 @@ import 'well-known-symbols/Symbol.asyncIterator/auto';
 import 'well-known-symbols/Symbol.iterator/auto';
 import { type IOSAudioSessionPolicy } from './audio/AudioManager.js';
 import { type StallRecoveryConfig } from './features/publishStallRecovery.js';
+import type { GravixNoiseSuppressionMode } from 'gravix-rtc';
 export interface RegisterGlobalsOptions {
     /**
      * iOS: let the audio engine configure and activate the AVAudioSession as
@@ -41,6 +42,12 @@ export interface RegisterGlobalsOptions {
      * option; false = always off. Needs `mapAudioConstraints`. No effect on iOS.
      */
     androidWebRtcAgc?: boolean;
+    /**
+     * Android: noise suppression mode a mic capture starts with when the app
+     * has not set one (Flutter parity: `auto`, WebRTC AGC off while ours runs).
+     * Default 'auto'; `false` is the rollback (0.3.0: no NS, WebRTC AGC on).
+     */
+    noiseSuppressionOnJoin?: GravixNoiseSuppressionMode | false;
     /**
      * Android: reconnect once when the camera publish is stuck at the lowest
      * layer on a clean path (the "180p stall", see

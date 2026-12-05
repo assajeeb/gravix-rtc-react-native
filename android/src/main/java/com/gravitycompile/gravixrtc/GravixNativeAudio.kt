@@ -142,6 +142,10 @@ object GravixNativeAudio {
         "setRecorderReleased" -> setRecorderReleased(args, done)
         "recorderNativeState" -> done(recorderNativeState())
         "setCaptureClosed" -> done(setCaptureClosed(args["closed"] as? Boolean ?: false))
+        "setMuteCloseHold" -> {
+          GxRecorderSeam.holdWhileMuteClosed = args["on"] as? Boolean ?: true
+          done(GxRecorderSeam.holdWhileMuteClosed)
+        }
         "recorderReleaseState" -> done(MusicMicRelease.state(GravixAudioHooks.audioDeviceModule()))
         "setOtherAppCaptureAction" -> {
           captureSwitcher.apply(OtherAppAudioPolicy.Action.parse(args["action"] as? String))

@@ -22,6 +22,33 @@ import {
  * `gx.music` messages (`syncPosition`, `remotePositionNow` stays undefined),
  * `musicMaxBitrate` / `disableDtxWhileMusic` (use the core's publish options).
  */
+/**
+ * Flutter `_waitForCapture` parity: right after the mic is published the record
+ * thread may not have delivered a frame yet, and the native start then fails
+ * with CAPTURE_NOT_READY (Redmi 2026-12-03: start 0.4 s after
+ * setMicrophoneEnabled). Waits up to `timeoutMs` for `captureLive`; on a
+ * timeout, or when the state cannot be read, the start goes ahead and the
+ * native error stays the answer.
+ */
+export async function waitForCapture(
+  m: Pick<GravixAndroidRoomMusic, 'getState'>,
+  timeoutMs = 3000,
+  stepMs = 50
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    let live: boolean;
+    try {
+      live = (await m.getState())?.captureLive === true;
+    } catch {
+      return false;
+    }
+    if (live) return true;
+    if (Date.now() >= deadline) return false;
+    await new Promise((r) => setTimeout(r, stepMs));
+  }
+}
+
 export class AndroidRoomMusic {
   readonly options: Readonly<Required<GravixMusicOptions>>;
   private room: Room | null = null;
@@ -161,11 +188,14 @@ export class AndroidRoomMusic {
     this.android('prepare');
     sourcePath(source);
   }
+  /** Bumped by every start, stop and dispose: a start whose capture wait outlived a stop gives up. */
+  private startGen = 0;
   async start(
     source: GravixMusicSource,
     options: GravixMusicStartOptions = {}
   ): Promise<void> {
     const m = this.android('start');
+    const gen = ++this.startGen;
     // A disabled mic has no record thread: nothing would clock the mixer and the room
     // would hear nothing (Flutter re-opens the capture for the song; not ported yet).
     if (this.micTrack()?.isMuted) {
@@ -181,6 +211,9 @@ export class AndroidRoomMusic {
       error: undefined,
     });
     try {
+      await waitForCapture(m);
+      // stop() or dispose() during the capture wait (Fable review 2026-12-05): no song
+      if (gen !== this.startGen) return;
       const durationMs = await m.start(sourcePath(source), {
         loop: options.loop ?? this.options.loop,
         musicVolume: options.volume ?? m.currentOptions.musicVolume,
@@ -208,6 +241,7 @@ export class AndroidRoomMusic {
     });
   }
   stop(): Promise<void> {
+    this.startGen++;
     return this.run('stop', async (m) => {
       await m.stop();
       this.set({ status: 'idle', positionMs: 0, durationMs: undefined });
@@ -264,7 +298,10 @@ export class AndroidRoomMusic {
     const c = this.current;
     if (c.status !== 'playing') return c.positionMs;
     const p = c.positionMs + (Date.now() - this.stampAt);
-    return c.durationMs !== undefined ? Math.min(p, c.durationMs) : p;
+    const d = c.durationMs;
+    if (d === undefined) return p;
+    // a looping song starts over at the end (it stuck at the duration before, Redmi 2026-12-03)
+    return this.native?.currentOptions.loop && d > 0 ? p % d : Math.min(p, d);
   }
   /** A listener's view of a singer's position (lyric sync over `gx.music`; not on React Native yet). */
   remotePositionNow(_participantIdentity: string): number | undefined {
@@ -272,6 +309,7 @@ export class AndroidRoomMusic {
     return undefined;
   }
   async dispose(): Promise<void> {
+    this.startGen++;
     for (const u of this.unlisten.splice(0)) u();
     if (this.native && this.current.status !== 'idle') {
       await this.native.stop().catch(() => {});

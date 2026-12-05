@@ -1,4 +1,5 @@
 import { type Room } from 'gravix-rtc';
+import { GravixAndroidRoomMusic } from '../android/roomMusic.js';
 import { type GravixMusicSource, type GravixMusicOptions, type GravixMusicState, type GravixMusicStartOptions } from './roomMusicTypes.js';
 /**
  * Android: the song is decoded natively and mixed into the published mic
@@ -8,6 +9,15 @@ import { type GravixMusicSource, type GravixMusicOptions, type GravixMusicState,
  * `gx.music` messages (`syncPosition`, `remotePositionNow` stays undefined),
  * `musicMaxBitrate` / `disableDtxWhileMusic` (use the core's publish options).
  */
+/**
+ * Flutter `_waitForCapture` parity: right after the mic is published the record
+ * thread may not have delivered a frame yet, and the native start then fails
+ * with CAPTURE_NOT_READY (Redmi 2026-12-03: start 0.4 s after
+ * setMicrophoneEnabled). Waits up to `timeoutMs` for `captureLive`; on a
+ * timeout, or when the state cannot be read, the start goes ahead and the
+ * native error stays the answer.
+ */
+export declare function waitForCapture(m: Pick<GravixAndroidRoomMusic, 'getState'>, timeoutMs?: number, stepMs?: number): Promise<boolean>;
 export declare class AndroidRoomMusic {
     readonly options: Readonly<Required<GravixMusicOptions>>;
     private room;
@@ -34,6 +44,8 @@ export declare class AndroidRoomMusic {
     attach(room: Room): void;
     /** Checks the source; the native decoder opens it on `start`. */
     prepare(source: GravixMusicSource): Promise<void>;
+    /** Bumped by every start, stop and dispose: a start whose capture wait outlived a stop gives up. */
+    private startGen;
     start(source: GravixMusicSource, options?: GravixMusicStartOptions): Promise<void>;
     pause(): Promise<void>;
     resume(): Promise<void>;

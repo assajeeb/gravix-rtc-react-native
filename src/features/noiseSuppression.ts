@@ -69,8 +69,40 @@ export class GravixNoiseSuppression {
   private bench: GravixNsBenchmark | null = null;
   private benchRunning = false;
   private resolvedReason = 'mode_off';
+  /** setMode was called (by the app or the join default). */
+  private configured = false;
+
+  /**
+   * Android: the mode a mic capture starts with when the app has not chosen
+   * one (Flutter `GravixRoomService.noiseSuppression` default:
+   * `GravixNoiseSuppressionOptions()` = auto). The capture then goes out with
+   * WebRTC's AGC off while our engine runs ({@link webrtcProcessingFor}), as in
+   * Flutter. Before 0.3.1 an RN mic ran WebRTC's AGC1 (+9 dB) without our NS and
+   * was louder from the first open (Redmi 2026-12-03). Set by `registerGlobals`
+   * (`noiseSuppressionOnJoin`); null = the 0.3.0 behaviour (rollback).
+   */
+  joinDefaultMode: GravixNoiseSuppressionMode | null = null;
 
   private constructor() {}
+
+  /**
+   * @internal The capture hook: applies {@link joinDefaultMode} once when the app
+   * has not configured NS, then answers the WebRTC processing for the engine
+   * that runs. Never throws (an NS failure keeps the capture as asked).
+   */
+  async processingForCapture(): Promise<{
+    noiseSuppression?: boolean;
+    autoGainControl?: boolean;
+  }> {
+    try {
+      if (!this.configured && this.joinDefaultMode) {
+        await this.setMode(this.joinDefaultMode);
+      }
+      return this.webrtcProcessingFor(this.last?.engine ?? 'off');
+    } catch {
+      return {};
+    }
+  }
 
   /**
    * Android: resolved like Flutter / web (`resolveNs`, background studio
@@ -88,6 +120,7 @@ export class GravixNoiseSuppression {
     mode: GravixNoiseSuppressionMode,
     options?: Partial<GravixNoiseSuppressionOptions>
   ): Promise<GravixNoiseSuppressionState> {
+    this.configured = true;
     if (androidAudioFor('noiseSuppression'))
       return this.setModeAndroid(mode, options);
     if (!iosFeature('noiseSuppression'))

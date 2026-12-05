@@ -9,7 +9,21 @@ export interface CaptureConstraintPolicy {
      * speakerphone loop, so it is not the default.
      */
     webrtcAgc: boolean;
+    /**
+     * Called before each audio capture: WebRTC processing keys that override the
+     * caller's (the noise suppression join default; see registerGlobals
+     * `noiseSuppressionOnJoin`). An app's explicit `false` stays false.
+     */
+    beforeAudioCapture?: () => Promise<{
+        noiseSuppression?: boolean;
+        autoGainControl?: boolean;
+    }>;
 }
+/** [audio] with [over] applied: an override may turn processing off, never back on. */
+export declare function withProcessingOverride(audio: unknown, over: {
+    noiseSuppression?: boolean;
+    autoGainControl?: boolean;
+}): unknown;
 /** The audio constraints with the `goog*` twins added (a copy; the input is not changed). */
 export declare function withLibwebrtcAudioKeys(audio: Record<string, unknown>, policy?: CaptureConstraintPolicy): Record<string, unknown>;
 /**

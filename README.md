@@ -4,7 +4,7 @@ Real-time voice, video and live rooms for **React Native** (Android and iOS) on
 **Gravix Cloud**. The React Native sibling of the Flutter `gravix_rtc` package
 and the web `gravix-rtc` package.
 
-> Status: 0.3.0 (React Native 0.79+, old or New Architecture; camera 180p
+> Status: 0.4.0 (React Native 0.79+, old or New Architecture; camera 180p
 > stall recovery). 0.2.0 was run on Android phones (Xiaomi Redmi, Infinix)
 > on 2026-12-01: join, camera, mic, mute-releases-mic, voice effect and the
 > Gravix beauty effects, side by side with Flutter `gravix_rtc` 0.12.2. iOS is
@@ -48,7 +48,7 @@ fail with consteval errors: build that pod as C++17 in your Podfile
 build). For the beauty effects add the optional packages (Android):
 
 ```sh
-npm install react-native-gravix-effects@^1.4.3 react-native-gravix-effects-webrtc@^1.4.3
+npm install react-native-gravix-effects@^1.5.1 react-native-gravix-effects-webrtc@^1.5.1
 ```
 
 ### iOS
@@ -72,6 +72,33 @@ npm install react-native-gravix-effects@^1.4.3 react-native-gravix-effects-webrt
    = YES to `Info.plist`, and check the iPhone list in
    [docs/IOS_NATIVE_HOOKS.md](docs/IOS_NATIVE_HOOKS.md) section 8b (echo,
    mute indicator, routes, interruptions, CallKit) before you ship it.
+5. **Xcode 27 (iOS 27 SDK): the UIScene life cycle is required.** An app
+   that still creates its window in `AppDelegate`, as the React Native 0.79
+   template does, is stopped at launch with "UIScene life cycle is required
+   for apps built with this SDK". This comes from the app template, not from
+   Gravix. Add `UIApplicationSceneManifest` to `Info.plist` with
+   `UISceneDelegateClassName` = `$(PRODUCT_MODULE_NAME).SceneDelegate`. Keep
+   `GravixRtcSetup.setup()` and the `RCTReactNativeFactory` creation in
+   `application(_:didFinishLaunchingWithOptions:)`, and create the window in a
+   scene delegate:
+
+   ```swift
+   class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+     var window: UIWindow?
+     func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
+                options connectionOptions: UIScene.ConnectionOptions) {
+       guard let ws = scene as? UIWindowScene,
+             let app = UIApplication.shared.delegate as? AppDelegate else { return }
+       let window = UIWindow(windowScene: ws)
+       self.window = window
+       app.reactNativeFactory?.startReactNative(
+         withModuleName: "YourApp", in: window, launchOptions: nil)
+     }
+   }
+   ```
+
+   Verified on the iOS 27 simulator with React Native 0.79.7, old architecture
+   (2026-12-03).
 
 ### Android
 
@@ -212,7 +239,7 @@ undone on stop (an app-owned singer mode is left alone).
 
 The Gravix beauty filter (looks, reshape, makeup; Flutter `GravixBeautyEffect`)
 runs through the optional peer packages `react-native-gravix-effects` +
-`react-native-gravix-effects-webrtc` (1.4.3+, React Native >= 0.88, the same
+`react-native-gravix-effects-webrtc` (1.5.1+ for React Native >= 0.79; 1.4.3 needs >= 0.88; the same
 `react-native-webrtc` ^155). Install both in the app to turn it on; without
 them the SDK builds and runs, and the room uses its normal camera.
 
@@ -228,7 +255,7 @@ await camera.connect(url, token);             // join; the camera opens during t
 // (or: await room.connect(url, token); await camera.setCameraEnabled(true);)
 await camera.setVideoEffectParams({ look: 'glow' });
 await camera.setVideoEffectParams({ tone: { smoothness: 0.7 } });
-await camera.setVideoEffectParams({ lut: 'warm' });      // or lutBytes (base64 PNG); null resets
+await camera.setVideoEffectParams({ lut: 'rose' });      // bright|cool|fade|identity|natural|rose, or lutBytes (base64 PNG); null resets
 await camera.setVideoEffectEnabled(false);    // bypass, the camera keeps running
 await camera.switchCamera();                  // same track, no republish
 await camera.setCameraEnabled(false);         // unpublish + close; on again replays enabled + look + sliders

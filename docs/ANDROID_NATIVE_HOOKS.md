@@ -94,8 +94,8 @@ are pinned by `WebRtcReflectionContractTest` against the pinned jar and kept by
 
 Beauty / camera effects stay in separate packages, like Flutter (`gravix_rtc`
 depends on `gravix_effects`): `react-native-gravix-effects` +
-`react-native-gravix-effects-webrtc` 1.4.3 (optional peers, React Native >=
-0.88, `react-native-webrtc` ^155 by name, so they share this SDK's WebRTC).
+`react-native-gravix-effects-webrtc` ^1.4.3 (optional peers; 1.5.1+ runs on React Native >=
+0.79, 1.4.3 needs >= 0.88; `react-native-webrtc` ^155 by name, so they share this SDK's WebRTC).
 The SDK side is JS wiring only (`src/features/beauty.ts`): the effect opens
 its own CameraX camera and the SDK publishes the effect's WebRTC track as a
 user-provided `LocalVideoTrack` (source camera). The example runs on React

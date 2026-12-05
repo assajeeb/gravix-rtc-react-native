@@ -1,5 +1,58 @@
 # Changelog
 
+## 0.4.0 — 2026-12-05
+
+Minor, not patch: the Android microphone defaults change (noise suppression on
+join, mute hold), which changes loudness and CPU for every app.
+
+Upgrade notes:
+- Typed code: `StallRecoveryConfig` gained `iceRestartFirst` and
+  `iceRestartStartBps`; `StallRecoveryEvent` gained `reseed`, and a `recover`
+  event's mode can be `ice-restart`. A full config literal or an exhaustive
+  `switch` needs the new members.
+- Noise suppression: set the mode (`GravixNoiseSuppression.setMode`) before the
+  first microphone capture. `setMode('off')` after the mic is published keeps
+  the capture's AGC off, so the mic is quieter than on 0.3.0 until the next
+  capture. The `noiseSuppressionOnJoin: false` rollback restores the join
+  default; with an engine set, the capture hook still turns WebRTC AGC off.
+- Optional beauty packages: `react-native-gravix-effects` +
+  `react-native-gravix-effects-webrtc` stay `^1.4.3`. Install 1.5.1+ for React
+  Native 0.79 to 0.87 (1.4.3 needs 0.88).
+- Room music: `stop()` during the up to 3 s capture wait wins; no song starts.
+- Publish stall recovery: no reconnect when the user leaves (or recovery is
+  switched off) while a stats sample is being read. The watcher now checks the
+  room state and the switch again after each read and before reconnecting
+  (same fix as gravix_rtc 0.12.4, Fable review 2026-12-05).
+- Android room music: `start()` now waits up to 3 s for the microphone capture
+  to run (Flutter `_waitForCapture` parity). A song started right after
+  `setMicrophoneEnabled(true)` failed with CAPTURE_NOT_READY (Redmi,
+  2026-12-03). With the fix, a song keeps playing across a Wi-Fi drop and
+  reconnect, and listeners hear it again after the reconnect.
+- Android room music: `positionNow()` of a looping song starts over at the end
+  (it stuck at the duration before).
+- Android mute: while a mute holds the recorder closed (no song), WebRTC's
+  record thread now waits instead of clocking 12 s of digital silence through
+  WebRTC's audio processing (echo canceller, gain control). This is the same as
+  Flutter stopping the track on mute. Before, the first seconds after an unmute
+  were louder in the acoustic-loop test. Rollback:
+  `GravixMicRelease.setHoldWhileMuted(false)`.
+- Android mic: a capture the app has not configured noise suppression for now
+  starts with Gravix noise suppression `auto`, and WebRTC's AGC is off while
+  our engine runs. This matches Flutter, whose room service defaults to
+  `GravixNoiseSuppressionOptions()` (auto). Before, an RN mic ran WebRTC's AGC1
+  (fixed +9 dB) without our noise suppression and was louder from the first
+  open. An app that calls `GravixNoiseSuppression.setMode` keeps its choice.
+  Rollback: `registerGlobals({ noiseSuppressionOnJoin: false })`.
+- Android publish stall recovery: new option `iceRestartFirst` (default off).
+  The first action is an ICE restart plus a re-seed of the send estimate
+  (`iceRestartStartBps`, default 1 Mbps) instead of a rejoin; the full reconnect
+  stays as the fallback when the stall is still there about 8 s later. Redmi
+  2026-12-03: an ICE restart alone gives a new 5-tuple but keeps the stuck
+  estimate (WebRTC does not treat a port change as a route change), 0 of 3
+  recovered. With the re-seed, 2 of 4 recovered in about 5 s without a rejoin.
+  Only a new peer connection recovered every time, so the cap is not per
+  5-tuple.
+
 ## 0.3.0 (2026-12-02)
 
 - React Native 0.79+ and the old architecture: one package now works on both

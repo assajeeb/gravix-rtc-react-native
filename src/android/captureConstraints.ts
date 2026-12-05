@@ -46,9 +46,36 @@ export interface CaptureConstraintPolicy {
    * speakerphone loop, so it is not the default.
    */
   webrtcAgc: boolean;
+  /**
+   * Called before each audio capture: WebRTC processing keys that override the
+   * caller's (the noise suppression join default; see registerGlobals
+   * `noiseSuppressionOnJoin`). An app's explicit `false` stays false.
+   */
+  beforeAudioCapture?: () => Promise<{
+    noiseSuppression?: boolean;
+    autoGainControl?: boolean;
+  }>;
 }
 
 const DEFAULT_POLICY: CaptureConstraintPolicy = { webrtcAgc: true };
+
+/** [audio] with [over] applied: an override may turn processing off, never back on. */
+export function withProcessingOverride(
+  audio: unknown,
+  over: { noiseSuppression?: boolean; autoGainControl?: boolean }
+): unknown {
+  const keys = Object.entries(over).filter(([, v]) => v === false);
+  if (!keys.length || !audio) return audio;
+  const out: Record<string, unknown> =
+    typeof audio === 'object' ? { ...(audio as Record<string, unknown>) } : {};
+  for (const [k] of keys) {
+    out[k] = false;
+    delete out[
+      k === 'noiseSuppression' ? 'googNoiseSuppression' : 'googAutoGainControl'
+    ];
+  }
+  return out;
+}
 
 /** The audio constraints with the `goog*` twins added (a copy; the input is not changed). */
 export function withLibwebrtcAudioKeys(
@@ -112,7 +139,18 @@ export function installAndroidCaptureConstraints(
   if (!md || typeof original !== 'function') return false;
   if (original[WRAPPED]) return true;
   const wrapped = Object.assign(
-    (c: unknown) => original.call(md, mapGetUserMediaConstraints(c, policy)),
+    async (c: unknown) => {
+      let next = c;
+      const audio = (c as { audio?: unknown } | null)?.audio;
+      if (audio && policy.beforeAudioCapture) {
+        const over = await policy.beforeAudioCapture().catch(() => ({}));
+        next = {
+          ...(c as object),
+          audio: withProcessingOverride(audio, over),
+        };
+      }
+      return original.call(md, mapGetUserMediaConstraints(next, policy));
+    },
     { [WRAPPED]: true as const }
   );
   md.getUserMedia = wrapped;

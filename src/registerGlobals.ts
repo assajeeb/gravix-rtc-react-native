@@ -26,6 +26,8 @@ import {
   type StallRecoveryConfig,
 } from './features/publishStallRecovery';
 import { installAndroidCaptureConstraints } from './android/captureConstraints';
+import type { GravixNoiseSuppressionMode } from 'gravix-rtc';
+import { GravixNoiseSuppression } from './features/noiseSuppression';
 import { installDOMException } from './polyfills/DOMException';
 import { installSubtleHmacShim } from './polyfills/subtleHmac';
 import { installTextCoding } from './polyfills/textCoding';
@@ -70,6 +72,12 @@ export interface RegisterGlobalsOptions {
    */
   androidWebRtcAgc?: boolean;
   /**
+   * Android: noise suppression mode a mic capture starts with when the app
+   * has not set one (Flutter parity: `auto`, WebRTC AGC off while ours runs).
+   * Default 'auto'; `false` is the rollback (0.3.0: no NS, WebRTC AGC on).
+   */
+  noiseSuppressionOnJoin?: GravixNoiseSuppressionMode | false;
+  /**
    * Android: reconnect once when the camera publish is stuck at the lowest
    * layer on a clean path (the "180p stall", see
    * src/features/publishStallRecovery.ts). true (default), false = off
@@ -99,6 +107,7 @@ export function registerGlobals(options: RegisterGlobalsOptions = {}): void {
     muteReleasesMic: true,
     mapAudioConstraints: true,
     androidWebRtcAgc: true,
+    noiseSuppressionOnJoin: 'auto' as GravixNoiseSuppressionMode | false,
     publishStallRecovery: true as boolean | Partial<StallRecoveryConfig>,
     ...options,
   };
@@ -107,8 +116,15 @@ export function registerGlobals(options: RegisterGlobalsOptions = {}): void {
 
   installDOMException();
   webrtcRegisterGlobals();
-  if (opts.mapAudioConstraints && Platform.OS === 'android')
-    installAndroidCaptureConstraints({ webrtcAgc: opts.androidWebRtcAgc });
+  if (opts.mapAudioConstraints && Platform.OS === 'android') {
+    GravixNoiseSuppression.instance.joinDefaultMode =
+      opts.noiseSuppressionOnJoin || null;
+    installAndroidCaptureConstraints({
+      webrtcAgc: opts.androidWebRtcAgc,
+      beforeAudioCapture: () =>
+        GravixNoiseSuppression.instance.processingForCapture(),
+    });
+  }
   if (opts.autoConfigureAudioSession) {
     setupIOSAudioManagement(
       opts.preferSpeakerOutput,
