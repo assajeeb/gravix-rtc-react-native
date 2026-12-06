@@ -113,9 +113,16 @@ export { GravixScreenShare } from './features/screenShare';
 export {
   gravixPublishStallRecovery,
   DEFAULT_STALL_RECOVERY,
+  stallLinkVerdict,
+  stallRecoveryLimits,
+  type StallLinkCause,
+  type StallLinkVerdict,
+  type StallRecoveryCause,
   type StallRecoveryConfig,
   type StallRecoveryEvent,
   type StallRecoveryMode,
+  type StallSample,
+  type StallWindowEntry,
 } from './features/publishStallRecovery';
 export {
   GravixBeautyEffect,

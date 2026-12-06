@@ -31,7 +31,7 @@ and the web `gravix-rtc` package.
 ## Install
 
 ```sh
-npm install gravix-rtc-react-native "gravix-rtc@>=0.10.0 <0.12.0" react-native-webrtc@^155.0.0
+npm install gravix-rtc-react-native "gravix-rtc@>=0.10.0 <0.13.0" react-native-webrtc@^155.0.0
 ```
 
 `gravix-rtc` 0.10.x and 0.11.x both work. npm has 0.10.0 today (2026-12-01);
@@ -195,8 +195,38 @@ Speaker: `AudioSession.setSpeakerphoneOn(true | false)`.
   room screen attached is abandoned). `warm` / `prepare` / `attach` /
   `switchTo` / `leave` work as in the
   [gravix-rtc README](https://www.npmjs.com/package/gravix-rtc).
-- **Region selection:** `connectOptions: { regionProbe: true }`,
-  `prewarmJoin(...)`, `RoomEvent.JoinTimeline`, join retry, standby sockets.
+- **Region selection:** automatic, no setup (needs the gravix-rtc release
+  with automatic region selection: upcoming, web 0.12.0; not in 0.11). The SDK
+  chooses the region; an app cannot pin one with a url.
+  - The `url` from your token server (a Gravix fleet host, `wss://<region>.gravixcloud.com`,
+    or any host of https://console.gravixcloud.com/v1/regions) is only the last fallback.
+    A `url` that is not a Gravix fleet host (your own server) is dialled exactly as given
+    and never measured. Retired hosts are refused.
+  - The SDK starts the measurement itself when the `Room` is created. You no longer need
+    `startRegionMeasurement`; if you still call it, it works. Remove it when you upgrade.
+  - First join is faster: a built-in region snapshot is sampled while the directory loads,
+    the signalling connection to the home region opens early (no join before the pick), and
+    an early home pick fires when home answered warm twice at 80 ms or less and no rival is
+    ahead (from 300 ms; it honours the token region list, media limits and stored anchors).
+    Measured on phones in Bangladesh (2026-12-06), blr1 token, always dac1: first join about
+    0.54 to 0.6 s on Wi-Fi, 1.2 to 1.3 s on LTE; later joins about 0.3 s on Wi-Fi.
+  - `RoomEvent.RegionReport` is emitted for every pick source: `measured`, `homeWarm`,
+    `nearest`, `cached`, `est`, `standby`, `token`, `connect-ladder`.
+  - `registerGlobals()` keeps the measured region across app starts (`regionStore: false`
+    turns that off).
+  - Rollbacks: `region: { auto: false }` (see the gravix-rtc README) is the exact 0.11.0
+    behaviour, for debugging only. Finer: `GravixRegionHomeGuard.homeFastJoin = false`,
+    `GravixRegionHomeGuard.rollbackTo0123()` and the `GravixFirstJoin` flags.
+- **Network type (optional):** React Native does not report Wi-Fi vs cellular to the
+  core, so both share one region cache and a network switch waits for the refresh
+  timer. Pass a NetInfo-like source to fix that (no new dependency; needs a core
+  with automatic region selection, a no-op on gravix-rtc 0.11):
+  `import NetInfo from '@react-native-community/netinfo'; registerGlobals({ networkInfo: NetInfo })`.
+  The source needs `addEventListener(listener(state))` and, optionally, `fetch()`;
+  `state.type` is used. Wi-Fi and cellular then keep separate answers and a change
+  re-measures.
+- **Join:** `prewarmJoin(...)`, `RoomEvent.JoinTimeline`, join retry, standby
+  sockets.
 - **Singer mode (publish half):** `room.setSingerMode(on, options)`.
 
 ## Native-only features

@@ -1,5 +1,81 @@
 # Changelog
 
+## 0.5.0 — 2026-12-06
+
+- Region is chosen by the SDK (gravix-rtc 0.12); the token `url` is only the
+  fallback.
+- Native region store (survives app restart): rebuild the app after the update.
+- `registerGlobals({ networkInfo })`: optional NetInfo source for region
+  measurement (network type and change events).
+- Stall-recovery port from gravix_rtc (conservative mode, Android).
+- Native version constants report 0.5.0.
+- Needs gravix-rtc >= 0.12.0 for automatic region; works on 0.10 and 0.11
+  without it. Peer range `>=0.10.0 <0.13.0`.
+
+Details:
+
+- Peer `gravix-rtc` range is `>=0.10.0 <0.13.0` (was `<0.12.0`), so the core
+  0.12 with `setGravixRegionStore` is accepted.
+- Persistent region store for the gravix-rtc core's automatic region
+  selection. `registerGlobals()` hands the core a store backed by the
+  `GravixRtc` native module (Android SharedPreferences file
+  `gravix_rtc_region_store`, iOS NSUserDefaults keys
+  `gravix.rtc.regionStore.*`), so the measured nearest region survives an app
+  restart and a cold start joins it at once. No new dependency.
+  - New native methods `regionStoreGet(key)` / `regionStoreSet(key, value)`:
+    rebuild the app after the update.
+  - Feature-detected (`setGravixRegionStore` in the core): a no-op on
+    gravix-rtc 0.11 and older, which keep the in-memory cache.
+  - Rollback: `registerGlobals({ regionStore: false })`.
+  - README: region selection is automatic with that core; the `url` from the
+    token server is only a fallback, `region: { auto: false }` is for
+    debugging. docs/FEATURE_MATRIX.md no longer lists the join wait as done in
+    the core.
+- Android publish stall recovery is conservative (port of gravix_rtc
+  `publishStallConservative`, commits 15700eb + 6f48488). The low estimate of
+  the "180p stall" is most likely a real per-flow cap (600 kbps forced on a
+  stuck flow took the round trip to 5-9 s), and no major vendor reconnects
+  because bandwidth is low.
+  - At most 1 full reconnect per call (was 2). Only a reconnect that was
+    accepted counts: a failed or missing one does not use the try. The republish
+    after it is watched on: an estimate still below 400 kbps for 5 samples marks
+    the link narrow (`cause=narrow-link`,
+    `gravixPublishStallRecovery.isNarrow(room)`) and no stall reconnect follows
+    in that call. The count and the mark are per call, as in gravix_rtc: they
+    are dropped when the room disconnects (`resetCall`), so a Room object used
+    for a second connect starts fresh. A full reconnect keeps them.
+  - No sample counts while the camera is muted, unpublished or not active, or
+    while a region move runs (gravix_rtc `blocked()`): a muted camera can not
+    pass as an idle scene, cause a reconnect or mark the link narrow. This also
+    applies with `conservative: false`; `cameraChecks: false` switches it off.
+  - With `conservative` on, a camera publish while a watch runs replaces that
+    watch (0.4.0 dropped the publish).
+  - A reconnect only when the whole low window is a clean link: median
+    `fractionLost` <= 2 %, median round trip <= 300 ms with the last sample at
+    most max(1.5 x the window's lowest, lowest + 50 ms), and the camera's send
+    rate (outbound-rtp `bytesSent`) at least half the estimate (else the encoder
+    is the limiter; a rate also under 150 kbps is an idle scene and passes,
+    `ratio=idle`). One sample above the loss or round-trip limit still fails
+    the window, as in 0.4.0. A window that fails is skipped (`cause=lossy-link`
+    / `cause=encoder-limited`) and the watch goes on. A value the stats do not
+    carry passes its check; a missing estimate or round trip still means no
+    reconnect.
+  - Every decision event has a `cause`, and its `[gravix] publish stall
+    recovery` log line ends with `cause=...`.
+  - Rollback: `registerGlobals({ publishStallRecovery: { conservative: false } })`
+    (or `gravixPublishStallRecovery.config.conservative = false`) restores the
+    0.4.0 behaviour: 2 reconnects (a `maxRecoveries` you set is kept), each
+    sample checked on its own, a try counted before it runs, a capped room not
+    watched. Two fixes stay on in that mode: the camera checks above and the
+    per-call reset.
+  - Typed code: `StallRecoveryConfig` gained `conservative`, `cameraChecks`,
+    `rttRiseFactor`, `rttRiseSlackS`, `minSendRatio` and `idleSendBps`, and
+    `maxRecoveries` is optional (unset: 1, or 2 with `conservative: false`);
+    `StallRecoveryEvent` gained `gate`, `skip`, `reset` and `still_low`, and optional `cause` / `reason`
+    fields. A full config literal or an exhaustive `switch` needs the new
+    members. New exports: `stallLinkVerdict`, `stallRecoveryLimits`.
+  - Jest only (fake stats); not run on a phone.
+
 ## 0.4.0 — 2026-12-05
 
 Minor, not patch: the Android microphone defaults change (noise suppression on

@@ -18,7 +18,7 @@
 #define GX_ALLOW_BLUETOOTH_HFP AVAudioSessionCategoryOptionAllowBluetooth
 #endif
 
-static NSString *const kGravixNativeVersion = @"0.3.0";
+static NSString *const kGravixNativeVersion = @"0.5.0";
 
 /// Keep in sync with NATIVE_FEATURES in src/unsupported.ts and the Android module.
 static NSArray<NSString *> *GravixNativeFeatures(void)
@@ -256,6 +256,29 @@ RCT_EXPORT_METHOD(setAppleAudioConfiguration:(NSDictionary *)configuration
   } else {
     reject(@"setAppleAudioConfiguration", error.localizedDescription, error);
   }
+}
+
+// Region cache of the gravix-rtc core (src/features/regionStore.ts).
+static NSString *GravixRegionStoreKey(NSString *key)
+{
+  return [@"gravix.rtc.regionStore." stringByAppendingString:key ?: @""];
+}
+
+RCT_EXPORT_METHOD(regionStoreGet:(NSString *)key
+                  resolve:(RCTPromiseResolveBlock)resolve
+                   reject:(RCTPromiseRejectBlock)reject)
+{
+  NSString *value = [[NSUserDefaults standardUserDefaults] stringForKey:GravixRegionStoreKey(key)];
+  resolve(value ?: [NSNull null]);
+}
+
+RCT_EXPORT_METHOD(regionStoreSet:(NSString *)key
+                  value:(NSString *)value
+                  resolve:(RCTPromiseResolveBlock)resolve
+                   reject:(RCTPromiseRejectBlock)reject)
+{
+  [[NSUserDefaults standardUserDefaults] setObject:value ?: @"" forKey:GravixRegionStoreKey(key)];
+  resolve(nil);
 }
 
 RCT_EXPORT_METHOD(setWebRTCAudioConfiguration:(NSDictionary *)configuration)

@@ -37,6 +37,13 @@ export interface Spec extends TurboModule {
    * the setup default. No-op on Android.
    */
   setWebRTCAudioConfiguration(config: Object | null): void;
+  /**
+   * Small persistent string store for the core's region cache
+   * (SharedPreferences / NSUserDefaults). `regionStoreGet` resolves null for
+   * a key never written.
+   */
+  regionStoreGet(key: string): Promise<string | null>;
+  regionStoreSet(key: string, value: string): Promise<void>;
 }
 
 export default TurboModuleRegistry.get<Spec>('GravixRtc');

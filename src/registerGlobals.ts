@@ -17,7 +17,13 @@ import {
   setupIOSAudioManagement,
   type IOSAudioSessionPolicy,
 } from './audio/AudioManager';
+import * as gravixCore from 'gravix-rtc';
 import { Room } from 'gravix-rtc';
+import { installRegionStore } from './features/regionStore';
+import {
+  installNetworkInfo,
+  type GravixNetInfoSource,
+} from './features/networkInfo';
 import { installRemoteVolumeHook } from './audio/remoteVolume';
 import { gravixRoomMicPolicy, installRoomMicHooks } from './micPolicy';
 import {
@@ -81,9 +87,28 @@ export interface RegisterGlobalsOptions {
    * Android: reconnect once when the camera publish is stuck at the lowest
    * layer on a clean path (the "180p stall", see
    * src/features/publishStallRecovery.ts). true (default), false = off
-   * (rollback), or settings to override.
+   * (rollback), or settings to override. At most 1 reconnect per call, only
+   * when the low window is a clean link, and a room still low after it is
+   * marked narrow; `{ conservative: false }` restores the 0.4.0 behaviour
+   * (2 reconnects, no link gate).
    */
   publishStallRecovery?: boolean | Partial<StallRecoveryConfig>;
+  /**
+   * Keep the measured nearest region across app starts: gives the gravix-rtc
+   * core a persistent store (SharedPreferences / NSUserDefaults through the
+   * `GravixRtc` native module) for its region cache. Default true. Has an
+   * effect only with a core that picks the region itself
+   * (`setGravixRegionStore`); a no-op on gravix-rtc 0.11 and older. `false` =
+   * the core's own cache (in memory, gone on app restart).
+   */
+  regionStore?: boolean;
+  /**
+   * A NetInfo-like source (`import NetInfo from '@react-native-community/netinfo'`)
+   * so the region measurement knows Wi-Fi from cellular and re-measures when the
+   * network changes. Optional: without it all networks share one cache and only
+   * the refresh timer re-measures. A no-op on gravix-rtc 0.11 and older.
+   */
+  networkInfo?: GravixNetInfoSource;
 }
 
 /** What the gravix-rtc core reads to tell it runs in React Native (`getReactNativeOs`). */
@@ -109,6 +134,7 @@ export function registerGlobals(options: RegisterGlobalsOptions = {}): void {
     androidWebRtcAgc: true,
     noiseSuppressionOnJoin: 'auto' as GravixNoiseSuppressionMode | false,
     publishStallRecovery: true as boolean | Partial<StallRecoveryConfig>,
+    regionStore: true,
     ...options,
   };
   if (registered) return;
@@ -160,6 +186,8 @@ export function registerGlobals(options: RegisterGlobalsOptions = {}): void {
     gravixPublishStallRecovery.config.enabled = false;
   }
   shimWebStreams();
+  if (opts.regionStore) installRegionStore(gravixCore);
+  if (opts.networkInfo) installNetworkInfo(gravixCore, opts.networkInfo);
 }
 
 /** Test hook: lets a test call `registerGlobals` again. @internal */

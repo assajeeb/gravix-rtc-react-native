@@ -149,6 +149,29 @@ class GravixRtcModule(reactContext: ReactApplicationContext) :
     // iOS only.
     override fun setWebRTCAudioConfiguration(config: ReadableMap?) = Unit
 
+    // Region cache of the gravix-rtc core (src/features/regionStore.ts).
+    private val regionStore by lazy {
+        reactApplicationContext.applicationContext
+            .getSharedPreferences(REGION_STORE_PREFS, android.content.Context.MODE_PRIVATE)
+    }
+
+    override fun regionStoreGet(key: String, promise: Promise) {
+        try {
+            promise.resolve(regionStore.getString(key, null))
+        } catch (e: Exception) {
+            promise.reject("regionStoreGet", e.message, e)
+        }
+    }
+
+    override fun regionStoreSet(key: String, value: String, promise: Promise) {
+        try {
+            regionStore.edit().putString(key, value).apply()
+            promise.resolve(null)
+        } catch (e: Exception) {
+            promise.reject("regionStoreSet", e.message, e)
+        }
+    }
+
     override fun invalidate() {
         audioManager.stop()
         GravixRtc.invalidate(reactApplicationContext)
@@ -160,7 +183,8 @@ class GravixRtcModule(reactContext: ReactApplicationContext) :
 
     companion object {
         const val NAME = "GravixRtc"
-        const val NATIVE_VERSION = "0.3.0"
+        const val NATIVE_VERSION = "0.5.0"
+        const val REGION_STORE_PREFS = "gravix_rtc_region_store"
 
         /** Keep in sync with `NATIVE_FEATURES` in src/unsupported.ts and the iOS module. */
         val NATIVE_FEATURES = listOf(
