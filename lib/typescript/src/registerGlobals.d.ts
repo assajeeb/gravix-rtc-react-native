@@ -1,10 +1,18 @@
 import 'well-known-symbols/Symbol.asyncIterator/auto';
 import 'well-known-symbols/Symbol.iterator/auto';
 import { type IOSAudioSessionPolicy } from './audio/AudioManager.js';
+import { type GravixLogLevel } from './features/sdkLogs.js';
 import { type GravixNetInfoSource } from './features/networkInfo.js';
 import { type StallRecoveryConfig } from './features/publishStallRecovery.js';
 import type { GravixNoiseSuppressionMode } from 'gravix-rtc';
 export interface RegisterGlobalsOptions {
+    /**
+     * The SDK's log level: 'off' | 'error' | 'warn' | 'info' | 'debug'. Default:
+     * 'off' in a release build (nothing from the SDK in the device log: no
+     * server address, room or user), 'info' in a debug build. 'debug' adds
+     * react-native-webrtc's own lines.
+     */
+    logLevel?: GravixLogLevel;
     /**
      * iOS: let the audio engine configure and activate the AVAudioSession as
      * playout/recording start and stop (see `setupIOSAudioManagement`).

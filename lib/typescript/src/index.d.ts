@@ -17,6 +17,10 @@ export { registerGlobals, type RegisterGlobalsOptions, type GravixReactNativeGlo
 export { default as AudioSession, AndroidAudioTypePresets, type AndroidAudioTypeOptions, type AndroidAudioOutput, type AudioConfiguration, type AudioOutputId, type AppleAudioCategory, type AppleAudioCategoryOption, type AppleAudioConfiguration, type AppleAudioMode, } from './audio/AudioSession.js';
 export { setupIOSAudioManagement, getDefaultAppleAudioConfigurationForAudioState, type AudioEngineConfigurationState, type IOSAudioSessionPolicy, } from './audio/AudioManager.js';
 export { VideoView, type VideoViewProps } from './components/VideoView.js';
+export { GravixPingChip, useGravixPing, type GravixPingChipProps, } from './components/GravixPingChip.js';
+export { GravixDiagnosticsOverlay, useGravixDiagnostics, } from './components/GravixDiagnosticsOverlay.js';
+export { GravixDiagnosticsMonitor, gravixDiagnostics, gravixDiagnosticsFrom, gravixDiagnosticsLine, gravixDiagnosticWarnings, gravixIsDebugBuild, gravixRedact, type GravixDiagnosticsOptions, type GravixDiagnosticsSnapshot, type GravixInboundAudio, type GravixInboundVideo, type GravixOutboundVideoLayer, } from './features/diagnostics.js';
+export { GravixPingMonitor, gravixPingLevel, gravixPingMonitor, gravixSelectedPairRttMs, readGravixPingMs, type GravixPingLevel, type GravixPingThresholds, } from './features/ping.js';
 export { GravixRoomProvider, useRoomContext } from './hooks/context.js';
 export { useActiveSpeakers, useConnectionState, useLocalParticipant, useMicMuted, useParticipant, useParticipants, useRemoteParticipants, useRoom, useTracks, type ParticipantState, type UseRoomResult, type UseTracksOptions, } from './hooks/hooks.js';
 export type { TrackReference } from './hooks/types.js';
@@ -32,6 +36,7 @@ export { GravixScreenShare } from './features/screenShare.js';
 export { gravixPublishStallRecovery, DEFAULT_STALL_RECOVERY, stallLinkVerdict, stallRecoveryLimits, type StallLinkCause, type StallLinkVerdict, type StallRecoveryCause, type StallRecoveryConfig, type StallRecoveryEvent, type StallRecoveryMode, type StallSample, type StallWindowEntry, } from './features/publishStallRecovery.js';
 export { GravixBeautyEffect, GravixRoomCamera, GRAVIX_CAMERA_PUBLISH_OPTIONS, gravixEffects, type GravixBeautyEffectOptions, type GravixCameraEffect, type GravixCameraOpenOptions, type GravixCameraPosition, type GravixEffectsCameraLike, type GravixEffectsModuleLike, type GravixEffectsOutputLike, type GravixPackAvailabilityLike, type GravixRoomCameraOptions, type GravixRoomCameraState, type GravixVideoEffect, type GravixVideoEffectTarget, } from './features/beauty.js';
 export { GRAVIX_RTC_RN_VERSION } from './version.js';
+export { gravixLogLevel, gravixSetLogLevel, type GravixLogLevel, } from './features/sdkLogs.js';
 /** Android native audio, low level (Flutter channel methods); the feature classes above use it. */
 import * as GravixAndroidAudio from './android/index.js';
 export { GravixAndroidAudio };

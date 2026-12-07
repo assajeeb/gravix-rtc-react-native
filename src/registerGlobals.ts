@@ -21,6 +21,11 @@ import * as gravixCore from 'gravix-rtc';
 import { Room } from 'gravix-rtc';
 import { installRegionStore } from './features/regionStore';
 import {
+  applyDefaultSdkLogs,
+  gravixSetLogLevel,
+  type GravixLogLevel,
+} from './features/sdkLogs';
+import {
   installNetworkInfo,
   type GravixNetInfoSource,
 } from './features/networkInfo';
@@ -39,6 +44,13 @@ import { installSubtleHmacShim } from './polyfills/subtleHmac';
 import { installTextCoding } from './polyfills/textCoding';
 
 export interface RegisterGlobalsOptions {
+  /**
+   * The SDK's log level: 'off' | 'error' | 'warn' | 'info' | 'debug'. Default:
+   * 'off' in a release build (nothing from the SDK in the device log: no
+   * server address, room or user), 'info' in a debug build. 'debug' adds
+   * react-native-webrtc's own lines.
+   */
+  logLevel?: GravixLogLevel;
   /**
    * iOS: let the audio engine configure and activate the AVAudioSession as
    * playout/recording start and stop (see `setupIOSAudioManagement`).
@@ -125,6 +137,8 @@ let registered = false;
  * Safe to call more than once.
  */
 export function registerGlobals(options: RegisterGlobalsOptions = {}): void {
+  if (options.logLevel) gravixSetLogLevel(options.logLevel);
+  else applyDefaultSdkLogs();
   const opts = {
     autoConfigureAudioSession: true,
     preferSpeakerOutput: true,

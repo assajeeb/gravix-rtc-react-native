@@ -15,6 +15,7 @@
 // Must stay first: globals the core needs while it is evaluated (Fable B1/M1).
 import './polyfills/early';
 
+import { applyDefaultSdkLogs } from './features/sdkLogs';
 export * from 'gravix-rtc';
 
 // iOS audio engine hook (side effect only; see src/ios/autoAttach.ts).
@@ -44,6 +45,38 @@ export {
   type IOSAudioSessionPolicy,
 } from './audio/AudioManager';
 export { VideoView, type VideoViewProps } from './components/VideoView';
+export {
+  GravixPingChip,
+  useGravixPing,
+  type GravixPingChipProps,
+} from './components/GravixPingChip';
+export {
+  GravixDiagnosticsOverlay,
+  useGravixDiagnostics,
+} from './components/GravixDiagnosticsOverlay';
+export {
+  GravixDiagnosticsMonitor,
+  gravixDiagnostics,
+  gravixDiagnosticsFrom,
+  gravixDiagnosticsLine,
+  gravixDiagnosticWarnings,
+  gravixIsDebugBuild,
+  gravixRedact,
+  type GravixDiagnosticsOptions,
+  type GravixDiagnosticsSnapshot,
+  type GravixInboundAudio,
+  type GravixInboundVideo,
+  type GravixOutboundVideoLayer,
+} from './features/diagnostics';
+export {
+  GravixPingMonitor,
+  gravixPingLevel,
+  gravixPingMonitor,
+  gravixSelectedPairRttMs,
+  readGravixPingMs,
+  type GravixPingLevel,
+  type GravixPingThresholds,
+} from './features/ping';
 export { GravixRoomProvider, useRoomContext } from './hooks/context';
 export {
   useActiveSpeakers,
@@ -143,6 +176,14 @@ export {
   type GravixVideoEffectTarget,
 } from './features/beauty';
 export { GRAVIX_RTC_RN_VERSION } from './version';
+export {
+  gravixLogLevel,
+  gravixSetLogLevel,
+  type GravixLogLevel,
+} from './features/sdkLogs';
+// Release builds print nothing from the SDK (no server address, room or user
+// in the device log); gravixSetLogLevel('debug') or registerGlobals({ logLevel }) opts in.
+applyDefaultSdkLogs();
 /** Android native audio, low level (Flutter channel methods); the feature classes above use it. */
 import * as GravixAndroidAudio from './android';
 export { GravixAndroidAudio };

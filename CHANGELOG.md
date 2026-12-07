@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.6.0 — 2026-12-08
+
+- Network ping: `useGravixPing(room)` and `<GravixPingChip room={room} />`
+  (round-trip time to the server, colour by level). The SDK finds the server
+  itself: the app needs no address.
+- Diagnostics for developers: `useGravixDiagnostics(room)`,
+  `gravixDiagnostics(room).sample()` and `<GravixDiagnosticsOverlay room={room} />`.
+  They report camera/beauty fps, sent layers (size, fps, kbps, hardware or
+  software encoder, loss, NACK/PLI), the quality limit (cpu/bandwidth), received
+  video and audio (fps, loss, freezes, dropped frames, concealed audio, jitter),
+  the transport (UDP/TCP/relay), RTT, uplink estimate, recent errors and
+  plain-text warnings. No server address, IP or host name is reported: errors
+  are redacted. The overlay renders nothing in a release build unless
+  `enabledInRelease` is set.
+- SDK log level: `registerGlobals({ logLevel })` or `gravixSetLogLevel(level)`,
+  with `'off' | 'error' | 'warn' | 'info' | 'debug'`. Default `off` in a
+  release build (no SDK lines in the device log: no server address, room or
+  user), `info` in a debug build. `debug` also turns on react-native-webrtc's
+  own debug lines. One setting covers the core logger, `[GravixRegion]`
+  lines, react-native-webrtc and this package's lines.
+- Native version constants report 0.6.0. No native changes otherwise; no
+  rebuild beyond the usual update.
+
+Details:
+
+- Received-media stats are read from both peer connections (the core's default
+  single peer connection carries received media on the publisher connection).
+- Ping and diagnostics poll every 2 s only while something listens and the
+  room is connected; they stop when the last listener goes.
+- Peer `gravix-rtc` range unchanged (`>=0.10.0 <0.13.0`).
+
 ## 0.5.0 — 2026-12-06
 
 - Region is chosen by the SDK (gravix-rtc 0.12); the token `url` is only the

@@ -30,6 +30,7 @@ type CameraPublishOptions = NonNullable<
 >;
 
 import { LocalVideoTrack, RoomEvent, Track, VideoPreset } from 'gravix-rtc';
+import { gravixLog } from './sdkLogs';
 import { Platform } from 'react-native';
 import type { MediaStreamTrack } from 'react-native-webrtc';
 
@@ -119,7 +120,7 @@ let loaded: GravixEffectsModuleLike | null | undefined;
 
 function log(msg: string): void {
   // Owner rule: every step logs its reason. One tag so it can be grepped in logcat (ReactNativeJS).
-  console.log(`[gravix-beauty] ${msg}`);
+  gravixLog('info', `[gravix-beauty] ${msg}`);
 }
 
 /**

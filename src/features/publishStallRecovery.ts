@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Gravity Compile. MIT License; see LICENSE.
 
+import { gravixLogAllows } from './sdkLogs';
 import { asMap, gravixAndroidAudioBridge } from '../android/nativeAudio';
 
 /**
@@ -567,9 +568,12 @@ function emit(e: StallRecoveryEvent): void {
   const line = JSON.stringify(rest);
   const cause = (e as { cause?: string }).cause;
   // cause= at the end, as in gravix_rtc's [GravixPubStall] lines
-  if (cause)
-    console.info('[gravix] publish stall recovery', line, `cause=${cause}`);
-  else console.info('[gravix] publish stall recovery', line);
+  // the SDK log level gates it (off in a release build); same line shape as before
+  if (gravixLogAllows('info')) {
+    if (cause)
+      console.info('[gravix] publish stall recovery', line, `cause=${cause}`);
+    else console.info('[gravix] publish stall recovery', line);
+  }
   listeners.forEach((fn) => {
     try {
       fn(e);
