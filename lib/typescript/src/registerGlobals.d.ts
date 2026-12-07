@@ -14,6 +14,13 @@ export interface RegisterGlobalsOptions {
      */
     logLevel?: GravixLogLevel;
     /**
+     * While a GravixRoomCamera effect (beauty) camera is live, reject a second
+     * `getUserMedia({ video })` with NotReadableError instead of letting it take
+     * the camera away from the live (Android evicts the live camera for ~1 s).
+     * Default true.
+     */
+    cameraGuard?: boolean;
+    /**
      * iOS: let the audio engine configure and activate the AVAudioSession as
      * playout/recording start and stop (see `setupIOSAudioManagement`).
      * Default true. No effect on Android.

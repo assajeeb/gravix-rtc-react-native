@@ -15,6 +15,7 @@
 import { ConnectionState, type Room, RoomEvent } from 'gravix-rtc';
 import { gravixSelectedPairRttMs } from './ping';
 import { gravixLog, gravixLogAllows } from './sdkLogs';
+import { onGravixCameraGuardBlocked } from './cameraGuard';
 
 type StatsRecord = Record<string, unknown>;
 
@@ -66,6 +67,10 @@ export interface GravixInboundVideo {
   lossPct?: number;
   framesDropped?: number;
   freezes?: number;
+  /** Freezes since the previous sample (2026-12-08); undefined on a track's first sample. */
+  freezesNew?: number;
+  /** % of frames dropped before display since the previous sample, when >= 30 frames arrived. */
+  droppedPct?: number;
   decoder?: string;
 }
 
@@ -100,10 +105,20 @@ export interface GravixDiagnosticsSnapshot {
   errors: Array<{ at: number; message: string }>;
 }
 
-/** What {@link gravixDiagnosticsFrom} keeps between samples (byte counters). */
+/**
+ * What {@link gravixDiagnosticsFrom} keeps between samples: byte counters,
+ * and (key `inv:<track>`, 2026-12-08) the freeze / dropped / received frame
+ * counters of each received video track for per-sample deltas.
+ */
 export type GravixDiagnosticsMemory = Map<
   string,
-  { bytes: number; at: number }
+  {
+    bytes: number;
+    at: number;
+    freezes?: number;
+    dropped?: number;
+    received?: number;
+  }
 >;
 
 const num = (v: unknown): number | undefined => {
@@ -278,6 +293,40 @@ export function gravixDiagnosticsFrom(
         : undefined;
     const loss = lossPct(num(r.packetsLost), num(r.packetsReceived));
     if (r.kind === 'video') {
+      // 2026-12-08: cumulative counters mean nothing for a warning; use the
+      // change since the previous sample of this track (none on the first).
+      const freezes = num(r.freezeCount);
+      const dropped = num(r.framesDropped);
+      const decoded = num(r.framesDecoded);
+      const received =
+        num(r.framesReceived) ??
+        (decoded !== undefined && dropped !== undefined
+          ? decoded + dropped
+          : undefined);
+      const key = `inv:${typeof r.trackIdentifier === 'string' ? r.trackIdentifier : String(r.id)}`;
+      const prev = mem.get(key);
+      mem.set(key, { bytes: 0, at: now, freezes, dropped, received });
+      let freezesNew: number | undefined;
+      let droppedPct: number | undefined;
+      if (prev && now > prev.at) {
+        // a counter reset (new decoder / track) gives no value, as in Flutter
+        if (
+          freezes !== undefined &&
+          prev.freezes !== undefined &&
+          freezes >= prev.freezes
+        )
+          freezesNew = freezes - prev.freezes;
+        if (
+          dropped !== undefined &&
+          received !== undefined &&
+          prev.dropped !== undefined &&
+          prev.received !== undefined
+        ) {
+          const dRecv = received - prev.received;
+          if (dRecv >= 30 && dropped >= prev.dropped)
+            droppedPct = round((100 * (dropped - prev.dropped)) / dRecv);
+        }
+      }
       snap.inboundVideo.push({
         participant: owner,
         width: num(r.frameWidth),
@@ -285,8 +334,10 @@ export function gravixDiagnosticsFrom(
         fps: round(num(r.framesPerSecond)),
         kbps: kbpsOf(r, 'bytesReceived', mem, now),
         lossPct: loss,
-        framesDropped: num(r.framesDropped),
-        freezes: num(r.freezeCount),
+        framesDropped: dropped,
+        freezes,
+        freezesNew,
+        droppedPct,
         decoder:
           typeof r.decoderImplementation === 'string'
             ? r.decoderImplementation
@@ -363,6 +414,16 @@ export function gravixDiagnosticWarnings(
       w.push(`Download packet loss${who}: ${v.lossPct}% (video).`);
     if (v.fps !== undefined && v.fps > 0 && v.fps < 12)
       w.push(`Received video${who} plays at ${v.fps} fps.`);
+    const n = v.freezesNew ?? 0;
+    if (n >= 1)
+      w.push(
+        `Received video${who} froze ${n} time${n === 1 ? '' : 's'} since the last check (lost packets or a slow decoder).`
+      );
+    const pd = v.droppedPct ?? 0;
+    if (pd >= 10)
+      w.push(
+        `Received video${who}: ${pd}% of frames were dropped before display (the decoder or rendering is too slow).`
+      );
   }
   for (const a of s.inboundAudio) {
     const who = a.participant ? ` from ${a.participant}` : '';
@@ -389,7 +450,7 @@ export function gravixDiagnosticsLine(s: GravixDiagnosticsSnapshot): string {
       : '',
     ...s.inboundVideo.map(
       (v) =>
-        `recv[${v.participant ?? '?'}]=${v.width}x${v.height}@${v.fps} loss=${v.lossPct ?? '?'}%`
+        `recv[${v.participant ?? '?'}]=${v.width}x${v.height}@${v.fps} loss=${v.lossPct ?? '?'}%${v.freezesNew ? ` freeze+${v.freezesNew}` : ''}${v.droppedPct !== undefined ? ` drop=${v.droppedPct}%` : ''}`
     ),
   ];
   return `[GravixDiag] ${parts.filter(Boolean).join(' ')}${s.warnings.length ? ` | ${s.warnings.length} warning(s)` : ''}`;
@@ -493,6 +554,9 @@ export class GravixDiagnosticsMonitor {
     } else if (!on && this.timer !== undefined) {
       clearInterval(this.timer);
       this.timer = undefined;
+      // the next sample after a pause must not count the whole gap as "since the last check"
+      for (const k of [...this.mem.keys()])
+        if (k.startsWith('inv:')) this.mem.delete(k);
     }
   };
 
@@ -557,6 +621,15 @@ export class GravixDiagnosticsMonitor {
 }
 
 const monitors = new WeakMap<Room, GravixDiagnosticsMonitor>();
+
+// camera guard blocks go to the room's monitor, if it has one (no strong ref to rooms)
+onGravixCameraGuardBlocked((room) =>
+  monitors
+    .get(room as Room)
+    ?.reportError(
+      'blocked a second camera request (getUserMedia video) while the Gravix effect camera is live'
+    )
+);
 
 /** The room's shared diagnostics monitor (created on first use). */
 export function gravixDiagnostics(

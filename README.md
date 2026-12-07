@@ -229,6 +229,52 @@ Speaker: `AudioSession.setSpeakerphoneOn(true | false)`.
   sockets.
 - **Singer mode (publish half):** `room.setSingerMode(on, options)`.
 
+## Ping, diagnostics and SDK logs
+
+```tsx
+import {
+  GravixPingChip, useGravixPing,
+  GravixDiagnosticsOverlay, useGravixDiagnostics, gravixDiagnostics,
+  gravixSetLogLevel, gravixLogLevel,
+} from 'gravix-rtc-react-native';
+```
+
+- **Network ping:** `useGravixPing(room)` returns the round trip to the server
+  in ms (`undefined` until the first sample). `<GravixPingChip room={room} />`
+  shows it as a coloured dot and text. Props: `thresholds`
+  (`{ goodBelowMs: 100, fairBelowMs: 250 }`), `colors`
+  (`good` / `fair` / `poor` / `unknown`), `style`, `textStyle`, `placeholder`
+  (default `'-- ms'`) and `render(ms, level)` to draw your own. The app needs
+  no server address.
+- **Diagnostics:** `useGravixDiagnostics(room, { log })` returns the latest
+  snapshot; `gravixDiagnostics(room).sample()` takes one now;
+  `<GravixDiagnosticsOverlay room={room} />` shows it on screen and renders
+  nothing in a release build unless you pass `enabledInRelease`. A snapshot
+  holds: path (round trip, transport udp / tcp / relay, uplink estimate),
+  camera and beauty output fps, each sent layer (size, fps, kbps, hardware or
+  software encoder, loss, NACK, PLI, quality limit), received video (fps, loss,
+  freezes, dropped frames), received audio (loss, concealed share, jitter),
+  recent errors and plain-language `warnings`. No server address, IP or host
+  name is in a snapshot, and error messages are redacted. It polls every 2 s,
+  only while something listens and the room is connected.
+- **SDK log level:** `registerGlobals({ logLevel })`, `gravixSetLogLevel(level)`
+  and `gravixLogLevel()`, with `'off' | 'error' | 'warn' | 'info' | 'debug'`.
+  The default is `'off'` in a release build (the SDK prints nothing to the
+  device log) and `'info'` in a debug build. `'debug'` also turns on
+  react-native-webrtc's own lines.
+- **Wired headset (Android, 0.6.1):** plugging a wired headset in during a call
+  is handled automatically; no app change.
+- **Camera guard (0.6.2):** while a `GravixRoomCamera` runs with an effect
+  (beauty) camera, a second `getUserMedia({ video })` from the app would take
+  the camera away from the live (Android closes the live camera, about a 1 s
+  video drop). The SDK now refuses that request with a `NotReadableError`
+  whose message says why; audio-only requests pass. Use the `GravixRoomCamera`
+  (`switchCamera()`, `setCameraEnabled()`) instead of opening the camera
+  again, and do not retry the request in a loop. Each refusal is added to the
+  diagnostics `errors`. `gravixEffectCameraOpen()` tells whether the effect
+  camera holds the camera now. Turn the guard off with
+  `registerGlobals({ cameraGuard: false })` or `gravixSetCameraGuard(false)`.
+
 ## Native-only features
 
 ```ts

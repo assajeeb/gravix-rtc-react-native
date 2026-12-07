@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.6.2 — 2026-12-08
+
+- Camera guard (behaviour change). While a `GravixRoomCamera` runs with an
+  effect (beauty) camera, a `getUserMedia({ video })` from the app is refused
+  with `NotReadableError` instead of opening the camera a second time. Before,
+  Android took the camera away from the live (ERROR_CAMERA_IN_USE, about a
+  1 s video drop on each request). Audio-only requests pass. If your app opens
+  the camera itself (e.g. on a reconnect), use the `GravixRoomCamera` instead
+  and do not retry the refused request in a loop. Each refusal goes to the
+  diagnostics `errors`. Off: `registerGlobals({ cameraGuard: false })` or
+  `gravixSetCameraGuard(false)`. Also guards react-native-webrtc's own
+  `mediaDevices` export.
+- The effect camera track ignores `restartTrack()` / `setDeviceId()` (for
+  example from `room.switchActiveDevice('videoinput', ...)`), which used to
+  replace it with a plain camera; use `switchCamera()`.
+- Diagnostics: the freeze baseline restarts after polling pauses, and a
+  decoder counter reset gives no value (same as Flutter).
+- Diagnostics: a warning when received video freezes or drops frames. Each
+  inbound video entry gets `freezesNew` (freezes since the previous sample)
+  and `droppedPct` (share of frames dropped before display since the previous
+  sample, when at least 30 frames arrived). Nothing on a track's first sample.
+
 ## 0.6.1 — 2026-12-08
 
 - Android: a wired headset plugged in during a call now stays the output.

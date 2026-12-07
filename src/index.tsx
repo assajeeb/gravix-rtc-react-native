@@ -177,6 +177,10 @@ export {
 } from './features/beauty';
 export { GRAVIX_RTC_RN_VERSION } from './version';
 export {
+  gravixEffectCameraOpen,
+  gravixSetCameraGuard,
+} from './features/cameraGuard';
+export {
   gravixLogLevel,
   gravixSetLogLevel,
   type GravixLogLevel,

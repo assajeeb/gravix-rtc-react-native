@@ -49,6 +49,10 @@ export interface GravixInboundVideo {
     lossPct?: number;
     framesDropped?: number;
     freezes?: number;
+    /** Freezes since the previous sample (2026-12-08); undefined on a track's first sample. */
+    freezesNew?: number;
+    /** % of frames dropped before display since the previous sample, when >= 30 frames arrived. */
+    droppedPct?: number;
     decoder?: string;
 }
 export interface GravixInboundAudio {
@@ -90,10 +94,17 @@ export interface GravixDiagnosticsSnapshot {
         message: string;
     }>;
 }
-/** What {@link gravixDiagnosticsFrom} keeps between samples (byte counters). */
+/**
+ * What {@link gravixDiagnosticsFrom} keeps between samples: byte counters,
+ * and (key `inv:<track>`, 2026-12-08) the freeze / dropped / received frame
+ * counters of each received video track for per-sample deltas.
+ */
 export type GravixDiagnosticsMemory = Map<string, {
     bytes: number;
     at: number;
+    freezes?: number;
+    dropped?: number;
+    received?: number;
 }>;
 /**
  * Builds a snapshot from the publisher and subscriber peer connections'

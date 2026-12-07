@@ -37,6 +37,7 @@ import {
   type StallRecoveryConfig,
 } from './features/publishStallRecovery';
 import { installAndroidCaptureConstraints } from './android/captureConstraints';
+import { installGravixCameraGuard } from './features/cameraGuard';
 import type { GravixNoiseSuppressionMode } from 'gravix-rtc';
 import { GravixNoiseSuppression } from './features/noiseSuppression';
 import { installDOMException } from './polyfills/DOMException';
@@ -51,6 +52,13 @@ export interface RegisterGlobalsOptions {
    * react-native-webrtc's own lines.
    */
   logLevel?: GravixLogLevel;
+  /**
+   * While a GravixRoomCamera effect (beauty) camera is live, reject a second
+   * `getUserMedia({ video })` with NotReadableError instead of letting it take
+   * the camera away from the live (Android evicts the live camera for ~1 s).
+   * Default true.
+   */
+  cameraGuard?: boolean;
   /**
    * iOS: let the audio engine configure and activate the AVAudioSession as
    * playout/recording start and stop (see `setupIOSAudioManagement`).
@@ -165,6 +173,8 @@ export function registerGlobals(options: RegisterGlobalsOptions = {}): void {
         GravixNoiseSuppression.instance.processingForCapture(),
     });
   }
+  // outermost getUserMedia wrapper: keeps a live effect camera from being evicted
+  if (opts.cameraGuard !== false) installGravixCameraGuard();
   if (opts.autoConfigureAudioSession) {
     setupIOSAudioManagement(
       opts.preferSpeakerOutput,
