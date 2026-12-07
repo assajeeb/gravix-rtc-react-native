@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.1 — 2026-12-08
+
+- Android: a wired headset plugged in during a call now stays the output.
+  Some phones (seen on a Redmi Note 11) first report a 3.5 mm headset as
+  "headphones", then replace that entry with "headset" once the mic is
+  detected. The audio router read that replacement as an unplug and went back
+  to the phone speaker. The SDK now ignores that false unplug while a wired
+  output is still connected; a real unplug still goes to the speaker. A
+  300 ms recheck repairs the route in both directions if the router ever
+  disagrees with the phone. No app change needed: `AudioSession.startAudioSession()`
+  with the default configuration is enough.
+- Native version constants report 0.6.1.
+
 ## 0.6.0 — 2026-12-08
 
 - Network ping: `useGravixPing(room)` and `<GravixPingChip room={room} />`

@@ -6,15 +6,20 @@ package com.gravitycompile.gravixrtc.audio;
 
 import android.content.Context;
 import android.media.AudioAttributes;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import com.gravitycompile.gravixrtc.processing.AudioRoutePolicy;
 
 import com.twilio.audioswitch.AudioDevice;
 import com.twilio.audioswitch.AudioSwitch;
+import com.twilio.audioswitch.scanners.AudioDeviceScanner;
+import com.twilio.audioswitch.scanners.Scanner;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -46,6 +51,83 @@ public class AudioSwitchManager {
 
     // AudioSwitch is not threadsafe, so all calls should be done on the main thread.
     private final Handler handler = new Handler(Looper.getMainLooper());
+
+    /**
+     * 0.6.1: keeps a wired headset selected when the phone replaces its
+     * "headphones" entry with a "headset" one (mic detected after plug-in, seen
+     * on a Redmi Note 11). AudioSwitch treats that removal as an unplug and
+     * falls back to the speaker; see AudioRoutePolicy.wiredStillConnectedAfterRemoval.
+     */
+    private final AudioDeviceCallback wiredRecheck = new AudioDeviceCallback() {
+        @Override
+        public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) {
+            boolean wiredRemoved = false;
+            for (AudioDeviceInfo d : removed) {
+                if (AudioRoutePolicy.INSTANCE.isAudioSwitchWired(d.getType())) wiredRemoved = true;
+            }
+            // after AudioSwitch's own scanner has handled the same removal
+            if (wiredRemoved) handler.postDelayed(() -> recheckWired(), 300);
+        }
+    };
+
+    /** True while any output AudioSwitch counts as its WiredHeadset is connected. */
+    private boolean wiredOutputConnected() {
+        AudioDeviceInfo[] outs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+        int[] outTypes = new int[outs.length];
+        for (int i = 0; i < outs.length; i++) outTypes[i] = outs[i].getType();
+        for (int t : outTypes) {
+            if (AudioRoutePolicy.INSTANCE.isAudioSwitchWired(t)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 0.6.1: AudioSwitch's scanner reports "WiredHeadset disconnected" when the
+     * phone swaps its headphones entry for a headset entry; it would route to
+     * the speaker for about a second. Drop that report while a wired output is
+     * still connected, so the route never leaves the headset. A real unplug
+     * (no wired output left) passes through unchanged.
+     */
+    private void guardWiredDisconnect(AudioSwitch sw) {
+        try {
+            Scanner scanner = sw.getDeviceScanner$audioswitch_release();
+            if (!(scanner instanceof AudioDeviceScanner)) return;
+            AudioDeviceScanner ads = (AudioDeviceScanner) scanner;
+            Scanner.Listener inner = ads.getListener$audioswitch_release();
+            if (inner == null) return;
+            ads.setListener$audioswitch_release(new Scanner.Listener() {
+                @Override
+                public void onDeviceConnected(@NonNull AudioDevice device) {
+                    inner.onDeviceConnected(device);
+                }
+
+                @Override
+                public void onDeviceDisconnected(@NonNull AudioDevice device) {
+                    if (device instanceof AudioDevice.WiredHeadset && wiredOutputConnected()) return;
+                    inner.onDeviceDisconnected(device);
+                }
+            });
+        } catch (Throwable ignored) {
+            // another AudioSwitch build: the recheck below still repairs the route
+        }
+    }
+
+    private void recheckWired() {
+        AudioSwitch sw = audioSwitch;
+        if (sw == null) return;
+        boolean switchHasWired = false;
+        for (AudioDevice d : sw.getAvailableAudioDevices()) {
+            if (d instanceof AudioDevice.WiredHeadset) switchHasWired = true;
+        }
+        boolean wiredNow = wiredOutputConnected();
+        if (wiredNow && !switchHasWired) {
+            // the swap was seen as an unplug: tell AudioSwitch the headset is still in
+            sw.onDeviceConnected(new AudioDevice.WiredHeadset());
+        } else if (!wiredNow && switchHasWired) {
+            // a real unplug the guard held back: let AudioSwitch re-route
+            sw.onDeviceDisconnected(new AudioDevice.WiredHeadset());
+        }
+    }
 
     @Nullable
     private AudioSwitch audioSwitch;
@@ -146,7 +228,9 @@ public class AudioSwitchManager {
                 audioSwitch.setAudioAttributeUsageType(audioAttributeUsageType);
                 audioSwitch.setForceHandleAudioRouting(forceHandleAudioRouting);
                 audioSwitch.start(audioDeviceChangeListener);
+                guardWiredDisconnect(audioSwitch);
                 audioSwitch.activate();
+                audioManager.registerAudioDeviceCallback(wiredRecheck, handler);
             });
         }
     }
@@ -154,6 +238,7 @@ public class AudioSwitchManager {
     public void stop() {
         handler.removeCallbacksAndMessages(null);
         handler.postAtFrontOfQueue(() -> {
+            audioManager.unregisterAudioDeviceCallback(wiredRecheck);
             if (audioSwitch != null) {
                 audioSwitch.stop();
             }

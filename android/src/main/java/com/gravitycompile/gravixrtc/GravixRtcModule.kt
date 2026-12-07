@@ -183,7 +183,7 @@ class GravixRtcModule(reactContext: ReactApplicationContext) :
 
     companion object {
         const val NAME = "GravixRtc"
-        const val NATIVE_VERSION = "0.6.0"
+        const val NATIVE_VERSION = "0.6.1"
         const val REGION_STORE_PREFS = "gravix_rtc_region_store"
 
         /** Keep in sync with `NATIVE_FEATURES` in src/unsupported.ts and the iOS module. */
