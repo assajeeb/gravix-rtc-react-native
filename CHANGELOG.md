@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.7.2 — 2026-12-09
+
+- Needs `gravix-rtc` 0.12.3: a Bangladesh phone's first join of the day goes to
+  its saved nearest region (dac1) instead of the token's url, only while the
+  device time zone is unchanged (another country keeps the old rule). README
+  install line: `gravix-rtc@^0.12.3`.
+
+Slow video ramp when the host publishes the mic first and the camera seconds
+later (H.264 simulcast 540p + 180p). In the simulator the send estimate
+restarted near 300 kbps at camera start and crept up ~40-50 kbps/s, so 540p
+came after ~13-14 s, against 3-4 s with the camera first. In the field
+(Android) it took up to ~2 min. The 0.7.1 layer floor does not cover this
+order.
+
+- New `gravixPublishCameraThenMic(camera, microphone, { micMaxWaitMs })`. It
+  starts the camera publish, then the mic when the camera publish resolves or
+  after 200 ms (at most 250), whichever comes first. The mic also starts when
+  the camera fails. The call never rejects and returns both settled results.
+- New debug-build warning, printed once per connection, when the first camera
+  publish lands more than 2 s after the mic's. Reconnect republishes do not
+  count. Release builds print nothing. `registerGlobals({ mediaOrderWarning:
+  false })` turns it off.
+- Android, opt-in: `GravixRtc.setup(bweAllocProbe = true)` (default `false`)
+  merges the field trial
+  `WebRTC-Bwe-ProbingConfiguration/alloc_current_bwe_limit:10/`. In the
+  simulator, mic first then camera ramped fast in 4 of 4 runs with it, and
+  camera only was unchanged. Phone A/B 2026-12-09 (Infinix, ~245 ms route,
+  Wi-Fi): no long stall reproduced (mic first: 1 Mbps on 540p at ~4 s, camera
+  first at once) and the trial made no measurable difference, so it stays off.
+  - App field trials are kept. An existing `WebRTC-Bwe-ProbingConfiguration`
+    group gets the parameter appended, and an app value for
+    `alloc_current_bwe_limit` wins.
+  - `GravixRtc.setBweAllocProbe()` merges the trial before React Native
+    starts; `GravixRtc.currentFieldTrials` reads the result.
+- Android: `setup(fieldTrials = ...)` now merges with
+  `WebRTCModuleOptions.fieldTrials`, one group per name. 0.7.1 concatenated
+  the two strings, so a name set in both appeared twice. Strings with no
+  repeated name come out the same as before.
+- Example `DiagRun` adds three extras: `micFirstSec`, `camMic` and
+  `bweProbe` (set natively in `MainActivity`, cold start only). The
+  `switches` line logs them along with the field trial native really set.
+
 ## 0.7.1 — 2026-12-08
 
 - Android 12+: wired / Bluetooth headset no longer stays on the loudspeaker at random.

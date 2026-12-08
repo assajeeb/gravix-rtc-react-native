@@ -170,6 +170,15 @@ export {
   type VideoLayerFloorEvent,
 } from './features/videoLayerFloor';
 export {
+  DEFAULT_MIC_MAX_WAIT_MS,
+  MAX_MIC_WAIT_MS,
+  MIC_FIRST_WARN_MS,
+  MediaOrderWatch,
+  gravixMediaOrderWarning,
+  gravixPublishCameraThenMic,
+  type CameraThenMicResult,
+} from './features/mediaOrder';
+export {
   GravixBeautyEffect,
   GravixRoomCamera,
   GRAVIX_CAMERA_PUBLISH_OPTIONS,

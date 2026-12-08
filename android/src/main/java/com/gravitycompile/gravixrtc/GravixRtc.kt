@@ -67,6 +67,12 @@ object GravixRtc {
         // 0.7.1: Android 12+ stuck-speaker repair (speaker left on while a headset is
         // selected, a setSpeakerphoneOn race). Rollback: false.
         routeVerify: Boolean = true,
+        // 0.7.2 (opt-in, default off until the phone A/B): merges
+        // `WebRTC-Bwe-ProbingConfiguration/alloc_current_bwe_limit:10/` into the field trials
+        // (the app's own trials kept, one group per name). Slow video ramp seen when the mic is
+        // published seconds before the camera with simulcast: the camera-start probe is capped at
+        // 2x the current estimate; this lets it reach the new allocation. See [setBweAllocProbe].
+        bweAllocProbe: Boolean = false,
     ) {
         com.gravitycompile.gravixrtc.audio.AudioSwitchManager.useAudioThread = audioThread
         com.gravitycompile.gravixrtc.audio.AudioSwitchManager.routeVerifyEnabled = routeVerify
@@ -77,8 +83,10 @@ object GravixRtc {
         this.audioScenario = GravixAudioHooks.scenarioOf(audioScenario)
         val options = WebRTCModuleOptions.getInstance()
         if (!fieldTrials.isNullOrEmpty()) {
-            options.fieldTrials = (options.fieldTrials ?: "") + fieldTrials
+            // 0.7.2: merged (0.7.1 concatenated: a name set twice gave libwebrtc two groups)
+            options.fieldTrials = GxFieldTrials.merge(options.fieldTrials, fieldTrials)
         }
+        if (bweAllocProbe) setBweAllocProbe()
         // video codecs: react-native-webrtc's codec list (hardware H.264, software VP8 / VP9 /
         // AV1). 0.7.0: hardware H.264 goes through libwebrtc's simulcast adapter so every
         // simulcast layer is really sent (GxVideoEncoderFactory). Only with the webrtc-sdk
@@ -96,6 +104,27 @@ object GravixRtc {
         isSetUp = true
         if (prewarmNetworking && isMainProcess(context)) warmUpNetworking()
     }
+
+    /**
+     * Merges `WebRTC-Bwe-ProbingConfiguration/alloc_current_bwe_limit:10/` into
+     * `WebRTCModuleOptions.fieldTrials` (what `setup(bweAllocProbe = true)` does). libwebrtc
+     * reads the field trials once, when react-native-webrtc's module is created (React Native
+     * start), so call it before that: in `Application.onCreate` after [setup], or in the
+     * launcher activity's `onCreate` before `super.onCreate` on a cold start. Later calls
+     * change nothing for this process. Returns the field-trial string now set.
+     */
+    @JvmStatic
+    fun setBweAllocProbe(): String {
+        val options = WebRTCModuleOptions.getInstance()
+        val merged = GxFieldTrials.withBweAllocProbe(options.fieldTrials)
+        options.fieldTrials = merged
+        return merged
+    }
+
+    /** The field-trial string react-native-webrtc will (or did) initialise libwebrtc with. */
+    @JvmStatic
+    val currentFieldTrials: String?
+        get() = WebRTCModuleOptions.getInstance().fieldTrials
 
     private fun isMainProcess(context: Context): Boolean {
         val name = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

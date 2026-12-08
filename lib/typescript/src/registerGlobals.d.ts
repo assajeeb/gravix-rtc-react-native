@@ -86,6 +86,14 @@ export interface RegisterGlobalsOptions {
      */
     videoLayerFloor?: boolean | Partial<VideoLayerFloorConfig>;
     /**
+     * 0.7.2, debug builds only: one console warning per connection when the
+     * first camera publish lands more than 2 s after the mic's (mic first, camera
+     * later can hold simulcast video at the low layer for many seconds; see
+     * src/features/mediaOrder.ts and `gravixPublishCameraThenMic`). Default
+     * true; never prints in a release build. `false` = no warning.
+     */
+    mediaOrderWarning?: boolean;
+    /**
      * Keep the measured nearest region across app starts: gives the gravix-rtc
      * core a persistent store (SharedPreferences / NSUserDefaults through the
      * `GravixRtc` native module) for its region cache. Default true. Has an

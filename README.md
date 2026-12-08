@@ -31,7 +31,7 @@ and the web `gravix-rtc` package.
 ## Install
 
 ```sh
-npm install gravix-rtc-react-native gravix-rtc@^0.12.2 react-native-webrtc@^155.0.0
+npm install gravix-rtc-react-native gravix-rtc@^0.12.3 react-native-webrtc@^155.0.0
 ```
 
 `gravix-rtc` 0.10.x and 0.11.x both work. npm has 0.10.0 today (2026-12-01);
@@ -605,6 +605,42 @@ otherwise wait for lower targets + ~350 kbps (540p) / ~600 kbps (720p) before
 it sends the top layer at all. `registerGlobals({ videoLayerFloor: { topMinBps:
 100_000 } })` to change it, `videoLayerFloor: false` to turn it off, run time
 `gravixVideoLayerFloor.config`. Info line: `[GravixVideo] layerFloor top=150k ...`.
+
+**Camera first, then the mic (0.7.2).** Publishing the mic first and the
+camera seconds later can hold simulcast video at the low layer for many seconds
+(seen in the simulator: the send estimate restarts near 300 kbps at camera
+start, 540p after ~14 s; camera first: 3-4 s). The SDK never publishes the mic
+itself, so when a host turns both on, start the camera first:
+
+```ts
+import { gravixPublishCameraThenMic } from 'gravix-rtc-react-native';
+
+await gravixPublishCameraThenMic(
+  () => roomCamera.setCameraEnabled(true), // or room.localParticipant.setCameraEnabled(true)
+  () => room.localParticipant.setMicrophoneEnabled(true)
+);
+```
+
+The mic starts when the camera publish resolves or after 200 ms
+(`{ micMaxWaitMs }`, at most 250), whichever is first, and also when the camera
+fails; the call never rejects (it returns both settled results). In a debug
+build the SDK prints one warning per connection when the first camera publish
+lands more than 2 s after the mic's; `registerGlobals({ mediaOrderWarning:
+false })` turns it off. Release builds print nothing.
+
+**Probe field trial (Android, opt-in, 0.7.2).** `GravixRtc.setup(this,
+bweAllocProbe = true)` adds the WebRTC field trial
+`WebRTC-Bwe-ProbingConfiguration/alloc_current_bwe_limit:10/`. It lets the
+probe sent when the camera starts go past 2x the current estimate, up to the
+new allocation (simulator: mic first, camera later, 4 of 4 fast; camera only
+unchanged). It is **off by default** until phone tests confirm it. The app's
+own field trials stay: `fieldTrials = "..."` and trials already set in
+`WebRTCModuleOptions` are merged, one group per name. When the app already sets
+`WebRTC-Bwe-ProbingConfiguration`, the parameter is added to that group, and an
+app value for `alloc_current_bwe_limit` is kept. libwebrtc reads field trials
+once per process, when React Native starts, so set it in `setup`. A later call
+to `GravixRtc.setBweAllocProbe()` works only before React Native starts.
+iOS: not covered.
 
 **Publish stall watcher: off by default since 0.7.1.** Its full reconnect
 resets the send estimate and freezes viewers; with simulcast and the layer floor
