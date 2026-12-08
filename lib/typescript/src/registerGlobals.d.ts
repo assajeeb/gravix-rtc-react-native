@@ -4,6 +4,7 @@ import { type IOSAudioSessionPolicy } from './audio/AudioManager.js';
 import { type GravixLogLevel } from './features/sdkLogs.js';
 import { type GravixNetInfoSource } from './features/networkInfo.js';
 import { type StallRecoveryConfig } from './features/publishStallRecovery.js';
+import { type VideoLayerFloorConfig } from './features/videoLayerFloor.js';
 import type { GravixNoiseSuppressionMode } from 'gravix-rtc';
 export interface RegisterGlobalsOptions {
     /**
@@ -67,13 +68,23 @@ export interface RegisterGlobalsOptions {
     /**
      * Android: reconnect once when the camera publish is stuck at the lowest
      * layer on a clean path (the "180p stall", see
-     * src/features/publishStallRecovery.ts). true (default), false = off
-     * (rollback), or settings to override. At most 1 reconnect per call, only
-     * when the low window is a clean link, and a room still low after it is
-     * marked narrow; `{ conservative: false }` restores the 0.4.0 behaviour
-     * (2 reconnects, no link gate).
+     * src/features/publishStallRecovery.ts). OFF by default since 0.7.1: its full
+     * reconnect resets the send estimate and freezes viewers, and with simulcast
+     * plus the layer floor (`videoLayerFloor`) it is not needed. Opt in with
+     * `true` or settings (`{ enabled: false, ... }` keeps it off). Run time:
+     * `gravixPublishStallRecovery.config.enabled = true`. At most 1 reconnect per
+     * call, only when the low window is a clean link; `{ conservative: false }`
+     * restores the 0.4.0 decisions (2 reconnects, no link gate).
      */
     publishStallRecovery?: boolean | Partial<StallRecoveryConfig>;
+    /**
+     * Android simulcast: lower the top camera layer's `minBitrate` after every
+     * camera publish so the top layer starts on a low estimate and the estimate
+     * can grow (see src/features/videoLayerFloor.ts). Default on,
+     * `{ topMinBps: 150_000 }`; `false` = off (rollback); settings to override
+     * (`topMinBps`, `midMinBps`). Run time: `gravixVideoLayerFloor.config`.
+     */
+    videoLayerFloor?: boolean | Partial<VideoLayerFloorConfig>;
     /**
      * Keep the measured nearest region across app starts: gives the gravix-rtc
      * core a persistent store (SharedPreferences / NSUserDefaults through the

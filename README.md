@@ -31,7 +31,7 @@ and the web `gravix-rtc` package.
 ## Install
 
 ```sh
-npm install gravix-rtc-react-native "gravix-rtc@>=0.10.0 <0.13.0" react-native-webrtc@^155.0.0
+npm install gravix-rtc-react-native gravix-rtc@^0.12.2 react-native-webrtc@^155.0.0
 ```
 
 `gravix-rtc` 0.10.x and 0.11.x both work. npm has 0.10.0 today (2026-12-01);
@@ -48,7 +48,7 @@ fail with consteval errors: build that pod as C++17 in your Podfile
 build). For the beauty effects add the optional packages (Android):
 
 ```sh
-npm install react-native-gravix-effects@^1.5.1 react-native-gravix-effects-webrtc@^1.5.1
+npm install react-native-gravix-effects@^1.6.2 react-native-gravix-effects-webrtc@^1.6.2
 ```
 
 ### iOS
@@ -589,9 +589,26 @@ const camera = new GravixRoomCamera(room, {
 
 | tier | when | capture | top layer | lower rungs |
 | --- | --- | --- | --- | --- |
-| `high` | Android: >= 7 GB RAM, >= 8 cores, hardware 720p30 H.264 encoder, not Unisoc/Spreadtrum; iOS: >= 3.5 GB | 720p / 30 fps | 2.2 Mbps | 360p 500 kbps, 180p 160 kbps |
-| `standard` | everything else | 540p / 30 fps | 1.5 Mbps | 180p 160 kbps |
-| `low` | low-RAM device or < 3 GB RAM | 540p / 24 fps | 1.1 Mbps | 180p 160 kbps |
+| `high` | Android: >= 7 GB RAM, >= 8 cores, hardware 720p30 H.264 encoder, not Unisoc/Spreadtrum; iOS: >= 3.5 GB | 720p / 30 fps | 1.5 Mbps | 180p 160 kbps (30 fps) |
+| `standard` | everything else | 540p / 24 fps | 800 kbps | 180p 160 kbps (24 fps) |
+| `low` | low-RAM device or < 3 GB RAM | 540p / 24 fps | 600 kbps | 180p 160 kbps (24 fps) |
+
+Since 0.7.1 the `standard` tier is the Flutter SDK's camera default (gravix_rtc
+0.14.0, `GRAVIX_CAMERA_PUBLISH_OPTIONS`); every rung runs at the top layer's
+frame rate; degradation `balanced`. Apps that pass their own `publishOptions`
+keep them.
+
+**Layer floor (Android simulcast, 0.7.1).** After each camera publish the SDK
+lowers the top layer's `minBitrate` to 150 kbps, so the top layer starts on a
+low send estimate (long-RTT paths) and the estimate can grow; libwebrtc would
+otherwise wait for lower targets + ~350 kbps (540p) / ~600 kbps (720p) before
+it sends the top layer at all. `registerGlobals({ videoLayerFloor: { topMinBps:
+100_000 } })` to change it, `videoLayerFloor: false` to turn it off, run time
+`gravixVideoLayerFloor.config`. Info line: `[GravixVideo] layerFloor top=150k ...`.
+
+**Publish stall watcher: off by default since 0.7.1.** Its full reconnect
+resets the send estimate and freezes viewers; with simulcast and the layer floor
+it is not needed. Opt in: `registerGlobals({ publishStallRecovery: true })`.
 
 A hot device (Android thermal status severe or worse, iOS serious or critical)
 drops one tier; the thermal state is read once with the rest. Web, or a native

@@ -163,6 +163,13 @@ export {
   type StallWindowEntry,
 } from './features/publishStallRecovery';
 export {
+  DEFAULT_VIDEO_LAYER_FLOOR,
+  applyVideoLayerFloor,
+  gravixVideoLayerFloor,
+  type VideoLayerFloorConfig,
+  type VideoLayerFloorEvent,
+} from './features/videoLayerFloor';
+export {
   GravixBeautyEffect,
   GravixRoomCamera,
   GRAVIX_CAMERA_PUBLISH_OPTIONS,

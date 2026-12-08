@@ -18,7 +18,7 @@
 #define GX_ALLOW_BLUETOOTH_HFP AVAudioSessionCategoryOptionAllowBluetooth
 #endif
 
-static NSString *const kGravixNativeVersion = @"0.7.0";
+static NSString *const kGravixNativeVersion = @"0.7.1";
 
 /// Keep in sync with NATIVE_FEATURES in src/unsupported.ts and the Android module.
 static NSArray<NSString *> *GravixNativeFeatures(void)

@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.7.1 — 2026-12-08
+
+- Android 12+: wired / Bluetooth headset no longer stays on the loudspeaker at random.
+  AudioSwitch turns the speaker on and off within a few ms when it picks the headset, and
+  Android 12+ can drop that "off" (the headset icon shows, the sound plays on the
+  loudspeaker). The SDK now checks the route 0.4 s and 1.2 s after each device change and
+  repairs it. Redmi Note 11 / Android 13 listener: 1 of 4 joins on the loudspeaker before,
+  16 of 16 on the headset after. Rollback: `GravixRtc.setup(routeVerify = false)`.
+
+Best with gravix-rtc 0.12.2 (join timeline and NS log fixes below; 0.12.1
+still works).
+
+- Video ramp on long-RTT paths (a host far from its region, RTT 150-280 ms,
+  sat at a 220-370 kbps estimate for ~2 min with 0 loss, top layer off): new
+  **layer floor**. After every camera publish (and republish) on Android the
+  SDK sets the top simulcast encoding's `minBitrate` to 150 kbps, so libwebrtc
+  turns the top layer on at a low estimate instead of waiting for the lower
+  targets + ~350 kbps (540p) / ~600 kbps (720p); with the top layer sending the
+  estimate grows. `registerGlobals({ videoLayerFloor })`: default on
+  `{ topMinBps: 150_000, midMinBps: 0 }`, `false` = off (rollback); run time
+  `gravixVideoLayerFloor.config` / `.onEvent`. One info line per publish:
+  `[GravixVideo] layerFloor top=150k layers=2 applied readBack=150k` (hidden in
+  release builds like every SDK line).
+- Camera defaults now match the Flutter SDK (gravix_rtc 0.14.0):
+  `gravixVideoProfileFor('standard')` = 540p / 24 fps, top 800 kbps, one 180p
+  rung at 160 kbps / 24 fps, `balanced` (= `GRAVIX_CAMERA_PUBLISH_OPTIONS`,
+  already the `GravixRoomCamera` default). `high`: 720p / 30 fps, top 1.5 Mbps,
+  180p rung at 30 fps (was 2.2 Mbps + 360p + 180p). `low`: 540p / 24 fps, top
+  600 kbps (was 1.1 Mbps). Every rung runs at the top layer's frame rate. A
+  lower top target also ramps sooner on long-RTT paths. Apps that pass their
+  own `publishOptions` keep them.
+- Publish stall watcher **off by default** (`publishStallRecovery`). Its full
+  reconnect resets the send estimate and freezes viewers; with simulcast and
+  the layer floor it is not needed. Opt in: `registerGlobals({
+  publishStallRecovery: true })` (or settings; `{ enabled: false, ... }` stays
+  off) or at run time `gravixPublishStallRecovery.config.enabled = true`.
+- gravix-rtc 0.12.2: the join timeline no longer mixes a reconnect into the
+  first join (a reconnect within the timeline's window moved `wsConnectStart` /
+  `joinResponse`, giving `ice = -24202 ms`); React Native no longer tries the
+  browser noise suppression, so the harmless `[GravixNS] init eng=browser ...
+  browser-ns=true failed cause=Error` line is gone (native rnnoise does NS).
+- Example DiagRun: launch extras `regionAuto=0`, `floor=0|1`, `floorBps`,
+  `stall=1`, `viewerView=1`, `pd=screen`.
+
 ## 0.7.0 — 2026-12-08
 
 Update together with gravix-rtc 0.12.1 (React Native sends the first offer

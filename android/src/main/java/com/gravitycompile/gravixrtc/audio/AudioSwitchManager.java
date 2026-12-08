@@ -422,10 +422,77 @@ public class AudioSwitchManager {
                             + (selected != null ? selected.getClass().getSimpleName() : "none")
                             + " thread=" + Thread.currentThread().getName(), null);
                 }
+                scheduleRouteVerify();
                 return audioDeviceChangeListener.invoke(devices, selected);
             };
 
-    /** Handler thread: builds, starts and activates a session (none running). */
+    // ---- 0.7.1: stuck-speaker repair (Android 12+) ----
+    // AudioSwitch turns the speaker on and, a few ms later, off when it picks a wired headset.
+    // On Android 12+ setSpeakerphoneOn() is queued in AudioDeviceBroker: an "off" handled before
+    // the queued "on" is dropped (no speaker client yet), so the speaker stays on while the
+    // headset is plugged in (Redmi Note 11, Android 13: 1 of 4 viewer joins, 2026-12-08;
+    // QudaLive Redmi 10 "intermittent"). Re-check after the queue has run and repeat the "off".
+    // Rollback: GravixRtc.setup(routeVerify = false) in MainApplication.
+    public static volatile boolean routeVerifyEnabled = true;
+
+    private final Runnable routeVerify = () -> verifyRoute(false);
+    private final Runnable routeVerifyLast = () -> verifyRoute(true);
+    /** setCommunicationDevice() was used by the repair: cleared on stop. */
+    private boolean repairSetDevice = false;
+
+    private void scheduleRouteVerify() {
+        if (!routeVerifyEnabled || android.os.Build.VERSION.SDK_INT < 31) return;
+        handler.removeCallbacks(routeVerify);
+        handler.removeCallbacks(routeVerifyLast);
+        handler.postDelayed(routeVerify, 400);
+        handler.postDelayed(routeVerifyLast, 1200);
+    }
+
+    /** Handler thread. First pass repeats the "off"; the last pass picks the device itself. */
+    private void verifyRoute(boolean last) {
+        if (android.os.Build.VERSION.SDK_INT < 31) return;
+        AudioSwitch sw = audioSwitch;
+        if (sw == null) return;
+        AudioDevice sel = sw.getSelectedAudioDevice();
+        if (sel == null || sel instanceof AudioDevice.Speakerphone) return;
+        try {
+            AudioDeviceInfo cur = audioManager.getCommunicationDevice();
+            if (cur == null || cur.getType() != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) return;
+            if (!last) {
+                audioManager.setSpeakerphoneOn(false);
+            } else {
+                for (AudioDeviceInfo d : audioManager.getAvailableCommunicationDevices()) {
+                    int t = d.getType();
+                    boolean match = sel instanceof AudioDevice.WiredHeadset ? (t == 3 || t == 4 || t == 22)
+                            : sel instanceof AudioDevice.BluetoothHeadset ? (t == 7 || t == 26)
+                            : sel instanceof AudioDevice.Earpiece && t == 1;
+                    if (match) {
+                        audioManager.setCommunicationDevice(d);
+                        repairSetDevice = true;
+                        break;
+                    }
+                }
+            }
+            if (GxLog.INSTANCE.allows(GxLog.INFO)) {
+                GxLog.INSTANCE.i(TAG, "route repaired (" + (last ? "device" : "speaker off")
+                        + "): speaker stuck while selected=" + sel.getClass().getSimpleName(), null);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void clearRepair() {
+        handler.removeCallbacks(routeVerify);
+        handler.removeCallbacks(routeVerifyLast);
+        if (repairSetDevice && android.os.Build.VERSION.SDK_INT >= 31) {
+            try {
+                audioManager.clearCommunicationDevice();
+            } catch (Throwable ignored) {
+            }
+        }
+        repairSetDevice = false;
+    }
+
     private void startNow() {
         // AudioSwitch saves the current mode to restore on stop: not ours
         releaseOwnedMode();
@@ -447,6 +514,7 @@ public class AudioSwitchManager {
 
     /** Handler thread: stops the running session, if any. */
     private void stopNow() {
+        clearRepair();
         releaseOwnedMode();
         audioManager.unregisterAudioDeviceCallback(wiredRecheck);
         logSession("stop");

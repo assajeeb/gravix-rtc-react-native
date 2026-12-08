@@ -64,8 +64,12 @@ object GravixRtc {
         // 0.7.0: audio routing (AudioSwitch) runs on the shared "gravix-audio-session" thread
         // instead of the main looper. Rollback: false = main looper (0.6.x).
         audioThread: Boolean = true,
+        // 0.7.1: Android 12+ stuck-speaker repair (speaker left on while a headset is
+        // selected, a setSpeakerphoneOn race). Rollback: false.
+        routeVerify: Boolean = true,
     ) {
         com.gravitycompile.gravixrtc.audio.AudioSwitchManager.useAudioThread = audioThread
+        com.gravitycompile.gravixrtc.audio.AudioSwitchManager.routeVerifyEnabled = routeVerify
         this.audioType = audioType
         GxWebrtcLogGate.captureAppOptions()
         GxWebrtcLogGate.forcedSeverity = webrtcLogSeverity

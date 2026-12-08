@@ -35,6 +35,7 @@ export { GravixMicRelease, type GravixRecorderState, } from './features/micRelea
 export { gravixUseAudioScenario, type GravixAudioScenario, } from './features/audioScenario.js';
 export { GravixScreenShare } from './features/screenShare.js';
 export { gravixPublishStallRecovery, DEFAULT_STALL_RECOVERY, stallLinkVerdict, stallRecoveryLimits, type StallLinkCause, type StallLinkVerdict, type StallRecoveryCause, type StallRecoveryConfig, type StallRecoveryEvent, type StallRecoveryMode, type StallSample, type StallWindowEntry, } from './features/publishStallRecovery.js';
+export { DEFAULT_VIDEO_LAYER_FLOOR, applyVideoLayerFloor, gravixVideoLayerFloor, type VideoLayerFloorConfig, type VideoLayerFloorEvent, } from './features/videoLayerFloor.js';
 export { GravixBeautyEffect, GravixRoomCamera, GRAVIX_CAMERA_PUBLISH_OPTIONS, gravixEffects, type GravixBeautyEffectOptions, type GravixCameraEffect, type GravixCameraOpenOptions, type GravixCameraPosition, type GravixEffectsCameraLike, type GravixEffectsModuleLike, type GravixEffectsOutputLike, type GravixPackAvailabilityLike, type GravixRoomCameraOptions, type GravixRoomCameraState, type GravixVideoEffect, type GravixVideoEffectTarget, } from './features/beauty.js';
 export { getGravixDeviceInfo, getGravixDeviceTier, getGravixVideoProfile, gravixTierFor, gravixVideoProfileFor, type GravixDeviceInfo, type GravixDeviceTier, type GravixVideoProfile, type GravixVideoProfileOptions, } from './features/videoQuality.js';
 export { GRAVIX_RTC_RN_VERSION } from './version.js';

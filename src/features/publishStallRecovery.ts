@@ -25,7 +25,10 @@ import { asMap, gravixAndroidAudioBridge } from '../android/nativeAudio';
  * clean path (low RTT, no loss), reconnect: a new connection is a new flow,
  * with a fresh estimator. At most `maxRecoveries` per call. On a link that
  * really is slow this costs a reconnect (~2.5 s) and the call goes on at the
- * same quality. Rollback: `registerGlobals({ publishStallRecovery: false })`.
+ * same quality. OFF by default since 0.7.1 (simulcast + the layer floor make
+ * it unnecessary, and its reconnect freezes viewers); opt in with
+ * `registerGlobals({ publishStallRecovery: true })` or
+ * `gravixPublishStallRecovery.config.enabled = true`.
  *
  * Conservative reconnect (2026-12-06, port of gravix_rtc `publishStallConservative`,
  * owner-approved 2026-12-05): the low estimate is most likely a real per-flow
@@ -127,7 +130,10 @@ export interface StallRecoveryConfig {
 }
 
 export const DEFAULT_STALL_RECOVERY: StallRecoveryConfig = {
-  enabled: true,
+  // 0.7.1: off by default (opt-in). The full reconnect resets the send
+  // estimate and freezes viewers; with simulcast + the layer floor
+  // (videoLayerFloor.ts) it is not needed.
+  enabled: false,
   mode: 'full-reconnect',
   lowAvailBps: 400_000,
   maxRttS: 0.3,

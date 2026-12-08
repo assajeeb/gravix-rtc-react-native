@@ -40,6 +40,11 @@ import {
   installPublishStallRecovery,
   type StallRecoveryConfig,
 } from './features/publishStallRecovery';
+import {
+  gravixVideoLayerFloor,
+  installVideoLayerFloor,
+  type VideoLayerFloorConfig,
+} from './features/videoLayerFloor';
 import { installAndroidCaptureConstraints } from './android/captureConstraints';
 import { installGravixCameraGuard } from './features/cameraGuard';
 import type { GravixNoiseSuppressionMode } from 'gravix-rtc';
@@ -110,13 +115,23 @@ export interface RegisterGlobalsOptions {
   /**
    * Android: reconnect once when the camera publish is stuck at the lowest
    * layer on a clean path (the "180p stall", see
-   * src/features/publishStallRecovery.ts). true (default), false = off
-   * (rollback), or settings to override. At most 1 reconnect per call, only
-   * when the low window is a clean link, and a room still low after it is
-   * marked narrow; `{ conservative: false }` restores the 0.4.0 behaviour
-   * (2 reconnects, no link gate).
+   * src/features/publishStallRecovery.ts). OFF by default since 0.7.1: its full
+   * reconnect resets the send estimate and freezes viewers, and with simulcast
+   * plus the layer floor (`videoLayerFloor`) it is not needed. Opt in with
+   * `true` or settings (`{ enabled: false, ... }` keeps it off). Run time:
+   * `gravixPublishStallRecovery.config.enabled = true`. At most 1 reconnect per
+   * call, only when the low window is a clean link; `{ conservative: false }`
+   * restores the 0.4.0 decisions (2 reconnects, no link gate).
    */
   publishStallRecovery?: boolean | Partial<StallRecoveryConfig>;
+  /**
+   * Android simulcast: lower the top camera layer's `minBitrate` after every
+   * camera publish so the top layer starts on a low estimate and the estimate
+   * can grow (see src/features/videoLayerFloor.ts). Default on,
+   * `{ topMinBps: 150_000 }`; `false` = off (rollback); settings to override
+   * (`topMinBps`, `midMinBps`). Run time: `gravixVideoLayerFloor.config`.
+   */
+  videoLayerFloor?: boolean | Partial<VideoLayerFloorConfig>;
   /**
    * Keep the measured nearest region across app starts: gives the gravix-rtc
    * core a persistent store (SharedPreferences / NSUserDefaults through the
@@ -174,7 +189,9 @@ export function registerGlobals(options: RegisterGlobalsOptions = {}): void {
     mapAudioConstraints: true,
     androidWebRtcAgc: true,
     noiseSuppressionOnJoin: 'auto' as GravixNoiseSuppressionMode | false,
-    publishStallRecovery: true as boolean | Partial<StallRecoveryConfig>,
+    publishStallRecovery: undefined as
+      boolean | Partial<StallRecoveryConfig> | undefined,
+    videoLayerFloor: true as boolean | Partial<VideoLayerFloorConfig>,
     regionStore: true,
     ...options,
   };
@@ -228,15 +245,22 @@ export function registerGlobals(options: RegisterGlobalsOptions = {}): void {
     if (opts.recordableAudio === true)
       gravixRecordableAudio.setEnabled(true).catch(() => {});
   }
-  if (opts.publishStallRecovery !== false && Platform.OS === 'android') {
-    if (typeof opts.publishStallRecovery === 'object')
-      Object.assign(
-        gravixPublishStallRecovery.config,
-        opts.publishStallRecovery
-      );
+  if (Platform.OS === 'android') {
+    // tap installed always: run-time opt-in works and a disconnect still
+    // resets the per-call budget
+    const sr = opts.publishStallRecovery;
+    if (typeof sr === 'object')
+      Object.assign(gravixPublishStallRecovery.config, { enabled: true }, sr);
+    else gravixPublishStallRecovery.config.enabled = sr === true;
     installPublishStallRecovery(Room);
+    const lf = opts.videoLayerFloor;
+    if (typeof lf === 'object')
+      Object.assign(gravixVideoLayerFloor.config, { enabled: true }, lf);
+    else gravixVideoLayerFloor.config.enabled = lf !== false;
+    installVideoLayerFloor(Room);
   } else {
     gravixPublishStallRecovery.config.enabled = false;
+    gravixVideoLayerFloor.config.enabled = false;
   }
   shimWebStreams();
   if (opts.regionStore) installRegionStore(gravixCore);
