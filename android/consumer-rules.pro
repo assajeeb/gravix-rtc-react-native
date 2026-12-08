@@ -6,24 +6,31 @@
 -keep class com.gravitycompile.gravixrtc.processing.GxVoiceFx { native <methods>; }
 -keep class com.gravitycompile.gravixrtc.processing.GxNsStudio { native <methods>; *; }
 -keepclasseswithmembernames class com.gravitycompile.gravixrtc.** { native <methods>; }
-# Private WebRTC (org.jitsi:webrtc 155.0.1) members reached by reflection (GxRecorderSeam,
+# WebRTC members (org.jitsi:webrtc 155.0.1 or io.github.webrtc-sdk 150.7871: access and
+# final differ between the two, so no modifiers here)  reached by reflection (GxRecorderSeam,
 # GxCaptureSwitcher, WebRtcAudioTrackHelper). Pinned by WebRtcReflectionContractTest.
 -keepclassmembers class org.webrtc.audio.WebRtcAudioRecord {
-  private android.media.AudioRecord audioRecord;
-  private org.webrtc.audio.WebRtcAudioRecord$AudioRecordThread audioThread;
-  private final int audioSource;
-  private final boolean isAcousticEchoCancelerSupported;
-  private final boolean isNoiseSuppressorSupported;
-  private final org.webrtc.audio.WebRtcAudioEffects effects;
+  android.media.AudioRecord audioRecord;
+  org.webrtc.audio.WebRtcAudioRecord$AudioRecordThread audioThread;
+  int audioSource;
+  boolean isAcousticEchoCancelerSupported;
+  boolean isNoiseSuppressorSupported;
+  org.webrtc.audio.WebRtcAudioEffects effects;
 }
 -keepclassmembers class org.webrtc.audio.WebRtcAudioEffects {
-  public void enable(int);
-  public void release();
+  void enable(int);
+  void release();
 }
 -keepclassmembers class org.webrtc.audio.JavaAudioDeviceModule {
-  private final org.webrtc.audio.WebRtcAudioRecord audioInput;
-  private final org.webrtc.audio.WebRtcAudioTrack audioOutput;
+  org.webrtc.audio.WebRtcAudioRecord audioInput;
+  org.webrtc.audio.WebRtcAudioTrack audioOutput;
 }
 -keepclassmembers class org.webrtc.audio.WebRtcAudioTrack {
-  private final android.media.AudioAttributes audioAttributes;
+  android.media.AudioAttributes audioAttributes;
+  # recordable room audio (0.6.3): WebRtcAudioTrackHelper.switchPlayoutAttributes
+  android.media.AudioTrack audioTrack;
+  org.webrtc.audio.WebRtcAudioTrack$AudioTrackThread audioThread;
 }
+# libwebrtc simulcast encoder (webrtc-sdk): JNI looks these up by name.
+-keep class org.webrtc.SimulcastVideoEncoder { *; }
+-keep class org.webrtc.SimulcastVideoEncoderFactory { *; }

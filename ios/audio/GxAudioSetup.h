@@ -29,6 +29,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// Read for the capability map. An app-set device or the plist rollback: NO.
 + (BOOL)isChainLive;
 
+/// The SDK log level for this package's native lines (`off` | `error` | `warn`
+/// | `info` | `debug`; anything else = off). Starts at off; JS sets it.
++ (void)setNativeLogLevel:(nullable NSString *)level;
+
 @end
 
 NS_ASSUME_NONNULL_END

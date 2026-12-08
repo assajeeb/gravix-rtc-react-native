@@ -619,6 +619,7 @@ final class GxNoiseProcessor: NSObject {
     /// `[GravixNS] <step> eng=<..> route=<..> rate=<..> +<ms>ms detail`
     /// (same format as lib/src/noise/gravix_noise_report.dart).
     private func log(_ step: String, rate: Int32? = nil, detail: String = "") {
+        guard GxNativeLog.allows(GxNativeLog.info) else { return }
         let r = rate ?? lastRate
         let ms = Int(Date().timeIntervalSince(startedAt) * 1000)
         NSLog("[GravixNS] %@ eng=%@ route=%@ rate=%@ +%dms %@", step, activeEngineName(), route,

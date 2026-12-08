@@ -131,6 +131,17 @@ npm install react-native-gravix-effects@^1.5.1 react-native-gravix-effects-webrt
    from `gravixNsStudioDir=/path` (offline / CI cache), or
    `gravixNsStudioUrl=<base url>`. Without it, `studio` mode reports
    `studio_unavailable` and RNNoise (`standard`) runs.
+5. WebRTC build (0.7.0): the library swaps react-native-webrtc's
+   `org.jitsi:webrtc` for `io.github.webrtc-sdk:android` in every project, so
+   hardware H.264 sends all simulcast layers. Rollback: `gravixWebrtcSdk=false`
+   in `android/gradle.properties`. Apps on Gradle Isolated Projects or the
+   configuration cache should set `gravixWebrtcSdk=false` if the build
+   complains about the cross-project substitution.
+   libwebrtc's own logcat output follows the SDK log level (off in a release
+   build = nothing). To force it for a support build, pass
+   `GravixRtc.setup(this, webrtcLogSeverity = Logging.Severity.LS_INFO)`;
+   setting `WebRTCModuleOptions.loggingSeverity` directly is overridden while
+   the level is off.
 
 ### Metro (required)
 
@@ -194,7 +205,8 @@ Speaker: `AudioSession.setSpeakerphoneOn(true | false)`.
   (`AppState`) as the join guard (a join left in the background before the
   room screen attached is abandoned). `warm` / `prepare` / `attach` /
   `switchTo` / `leave` work as in the
-  [gravix-rtc README](https://www.npmjs.com/package/gravix-rtc).
+  [gravix-rtc README](https://www.npmjs.com/package/gravix-rtc). Full recipe:
+  [Fast join (warm before the tap)](#fast-join-warm-before-the-tap).
 - **Region selection:** automatic, no setup (needs the gravix-rtc release
   with automatic region selection: upcoming, web 0.12.0; not in 0.11). The SDK
   chooses the region; an app cannot pin one with a url.
@@ -228,6 +240,288 @@ Speaker: `AudioSession.setSpeakerphoneOn(true | false)`.
 - **Join:** `prewarmJoin(...)`, `RoomEvent.JoinTimeline`, join retry, standby
   sockets.
 - **Singer mode (publish half):** `room.setSingerMode(on, options)`.
+
+## Fast join (warm before the tap)
+
+A join is slow when all of its work starts at the tap: the token fetch, the
+region pick, a cold TCP + TLS + WebSocket to the server, and app work in
+front of `connect()`. Pakhi Live and Tuki Live (Flutter, same server) join in
+about 0.3 to 0.6 s because they do that work while the room list is on
+screen. The tap then only sends the join on a socket that is already open.
+The same pattern with this package:
+
+| When | Call | What it buys |
+| --- | --- | --- |
+| App start | `startGravixRegionAuto()`, one `createGravixJoin({ tokenProvider })` | region measured, tokens cached |
+| Card on screen (rank 0..n) | `join.warm(req, { role: 'visible', rank })`, at most every 40 s per card | token cached; standby socket for ranks 0 to 2 |
+| Finger down on a card | `join.warm(req, { role: 'touched' })` | token + standby for the card under the finger |
+| The user's own room | `join.warm(req, { role: 'ownRegion' })` | publish token + standby before Go Live |
+| Tap | `join.prepare(req, ...)`, first thing, before navigation or room fetch | the connect starts now, beside your app work |
+| Room screen mounts | `await join.attach(req)` | the connected `Room` |
+| Swipe to the next room | `join.switchTo(next, { beforeConnect })` | old room left and new one joined, never two sessions |
+| Gate refuses or user backs out before the room screen | `join.abandon(req)` | no ghost viewer |
+| Real exit | `join.leave()` | |
+
+Ask for microphone and camera permission **before** the tap (onboarding, the
+Go Live screen). A permission prompt inside the join path stops the join
+until the user answers.
+
+### 1. App start
+
+```ts
+import { AppState, PermissionsAndroid, Platform } from 'react-native';
+import {
+  AudioSession,
+  GravixPrejoin,
+  GravixTokenProvider,
+  GravixTokenReuse,
+  Room,
+  RoomEvent,
+  closeGravixStandbys,
+  createGravixJoin,
+  registerGlobals,
+  startGravixRegionAuto,
+  type GravixJoinEvent,
+  type GravixTokenRequest,
+  type JoinTimelineReport,
+} from 'gravix-rtc-react-native';
+
+registerGlobals();
+startGravixRegionAuto(); // measure the regions now, not at the first tap
+
+declare function getSessionToken(): string; // your app's login session
+
+// One per app (or per signed-in user). createGravixJoin = GravixJoin with the
+// AppState lifecycle guard; `new GravixJoin()` has no guard in React Native.
+export const join = createGravixJoin({
+  tokenProvider: GravixTokenProvider.endpoint('https://<your-token-endpoint>', {
+    reuse: GravixTokenReuse.fastJoin, // cached tokens are reused at the tap
+    headers: () => ({ Authorization: `Bearer ${getSessionToken()}` }),
+  }),
+  onEvent: (e: GravixJoinEvent) => console.log('[join]', e.kind, e.sinceTap, e.detail ?? ''),
+});
+```
+
+A Parse Cloud Function or your own fetch works too:
+`GravixTokenProvider.callback(async (req) => callMyBackend(req), { reuse: GravixTokenReuse.fastJoin })`.
+Keep the same provider for warm and join: the cache is in the provider.
+
+### 2. Permissions before the tap
+
+```ts
+export async function askAvPermissions(): Promise<boolean> {
+  // iOS: ask in onboarding with your permission library; otherwise the system
+  // prompt appears at the first microphone publish, inside the join.
+  if (Platform.OS !== 'android') return true;
+  const r = await PermissionsAndroid.requestMultiple([
+    PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
+    PermissionsAndroid.PERMISSIONS.CAMERA,
+  ]);
+  return Object.values(r).every((v) => v === PermissionsAndroid.RESULTS.GRANTED);
+}
+```
+
+### 3. Warm the cards on screen
+
+```ts
+const WARM_EVERY_MS = 40_000; // per card; list rebuilds must not refetch tokens
+const lastWarm = new Map<string, number>();
+let onScreen: GravixTokenRequest[] = []; // the cards visible now, in rank order
+
+export function viewerRequest(roomId: string, me: { id: string; name: string }): GravixTokenRequest {
+  // Build it the same way everywhere: room + identity + name + canPublish is the cache key.
+  return { room: roomId, identity: me.id, name: me.name, canPublish: false };
+}
+
+export function warmVisible(request: GravixTokenRequest, rank: number): void {
+  const now = Date.now();
+  const last = lastWarm.get(request.room);
+  if (last !== undefined && now - last < WARM_EVERY_MS) return;
+  lastWarm.set(request.room, now);
+  if (lastWarm.size > 32) lastWarm.delete(lastWarm.keys().next().value!);
+  void join.warm(request, { role: 'visible', rank }); // never throws
+}
+
+// onPressIn of a card: always (the token is cached, the socket open is idempotent)
+export function warmTouched(request: GravixTokenRequest): void {
+  lastWarm.set(request.room, Date.now());
+  void join.warm(request, { role: 'touched' });
+}
+
+// The user's own room (Go Live / Create Room screen): every 40 s while shown;
+// the timer ticks pass activity: false (token only, no socket).
+export function warmOwnRoom(request: GravixTokenRequest, activity = true): void {
+  void join.warm(request, { role: 'ownRegion', activity });
+}
+
+// <FlatList onViewableItemsChanged={onViewableItemsChanged} ... />
+type Card = { roomId: string };
+declare const me: { id: string; name: string };
+export const onViewableItemsChanged = ({
+  viewableItems,
+}: {
+  viewableItems: Array<{ item: Card; index: number | null }>;
+}) => {
+  onScreen = viewableItems.map((v) => viewerRequest(v.item.roomId, me));
+  onScreen.forEach((r, rank) => warmVisible(r, rank));
+};
+
+// While the list is focused (e.g. useFocusEffect(() => startListWarm())).
+// onViewableItemsChanged fires only on a scroll: a list the user just looks at
+// must be re-warmed by a timer, or its standby sockets age out (about 110 s).
+// React Native gap: the JS core has no standby pool that follows the app
+// lifecycle (the Flutter SDK's pool does), so the app does it here.
+export function startListWarm(): () => void {
+  const rewarm = () => onScreen.forEach((r, rank) => warmVisible(r, rank));
+  // half the per-card window, so every card is re-warmed every 40 to 60 s
+  const timer = setInterval(rewarm, WARM_EVERY_MS / 2);
+  const sub = AppState.addEventListener('change', (state) => {
+    if (state === 'background') closeGravixStandbys(); // the OS drops them anyway
+    if (state === 'active') {
+      lastWarm.clear();
+      rewarm();
+    }
+  });
+  return () => {
+    clearInterval(timer);
+    sub.remove();
+    onScreen = [];
+  };
+}
+```
+
+Skip cards that will not join at the tap (private or password rooms, the
+user's own card with a viewer token), and do not warm list cards while a room
+is open. Only ranks 0 to 2 get a standby socket
+(`GRAVIX_JOIN_VISIBLE_STANDBYS`); the rest get the token only. A standby is
+usable for about 110 s; a warm on a socket 45 s or older opens a replacement,
+so the 40 s re-warm keeps one fresh. `join.tokenProvider.peek(request)` tells
+whether a usable token is cached (no I/O).
+
+### 4. The tap
+
+```ts
+function createRoom(): Room {
+  const room = new Room({ adaptiveStream: true, dynacast: true });
+  // bind your listeners here; they are in place before the connect starts
+  room.on(RoomEvent.JoinTimeline, (r: JoinTimelineReport) => {
+    console.log('[timeline]', JSON.stringify({
+      tapToConnectStart: r.ms.tapToConnectStart,
+      token: r.ms.token,
+      tokenFromCache: r.tokenFromCache,
+      standby: r.standby?.outcome,
+      wsOpen: r.ms.wsOpen,
+      ice: r.ms.ice,
+      tapToFirstAudio: r.ms.tapToFirstAudioPlayoutProxy,
+    }));
+  });
+  return room;
+}
+
+declare function navigateToRoom(request: GravixTokenRequest): void;
+
+export function onCardPress(request: GravixTokenRequest): void {
+  const tapAt = Date.now();
+  // FIRST, before any room fetch, analytics or navigation: the join runs beside them.
+  join.prepare(request, {
+    createRoom,
+    connect: async (room, target) => {
+      await Promise.all([
+        AudioSession.startAudioSession(),
+        // Not room.connect(target.url, target.token): defaultConnect passes the
+        // region the warm chose (so the standby is used) and the token timing.
+        GravixPrejoin.defaultConnect(room, target, { joinTimeline: { tapAt } }),
+      ]);
+    },
+  });
+  navigateToRoom(request);
+}
+
+// A gate after the tap refused the room (password, payment, ban), or the user
+// backed out before the room screen opened.
+export function onGateRefused(request: GravixTokenRequest): Promise<void> {
+  return join.abandon(request);
+}
+```
+
+A connect hook replaces the constructor's `connectOptions`: pass yours in
+the third argument of `defaultConnect` next to `joinTimeline`. If your
+`connect` hook has to do more (publish the mic in the first offer, routing),
+keep `GravixPrejoin.defaultConnect` as the connect call inside it, and rethrow
+its errors unchanged.
+
+### 5. The room screen
+
+```ts
+// Call it when the screen mounts (useEffect), not after your own loading:
+// calling attach() claims the session.
+export async function onRoomScreenMount(request: GravixTokenRequest): Promise<Room | null> {
+  const room = await join.attach(request, { createRoom });
+  return room; // null: the join failed or ended (close the screen)
+}
+
+export async function onLeaveRoom(): Promise<void> {
+  await join.leave();
+  await AudioSession.stopAudioSession();
+}
+```
+
+Room events between the connect and `attach()` are not replayed: after
+`attach()` read `room.remoteParticipants` and `room.state`, then listen.
+A join nobody attached is left after 20 s (`attachTimeoutMs`), and a join the
+app sent to the background before the room screen was shown is abandoned
+(the AppState guard from `createGravixJoin`).
+
+### 6. Swipe to the next room
+
+```ts
+export function onSwipe(next: GravixTokenRequest): void {
+  const tapAt = Date.now();
+  join.switchTo(next, {
+    beforeConnect: async () => true, // your old screen's cleanup; false cancels
+    createRoom,
+    connect: (room, target) => GravixPrejoin.defaultConnect(room, target, { joinTimeline: { tapAt } }),
+  });
+  // then the next screen calls join.attach(next)
+}
+
+export function onLogout(): void {
+  join.forgetAll(); // drops the previous account's tokens and standby sockets
+}
+```
+
+`switchTo` warms the new room's token and server itself while the old room
+closes. Pakhi also calls `join.warm(next, { role: 'touched' })` at the swipe
+gesture, before the switch.
+
+### Check it: the JoinTimeline
+
+Every join logs one `[timeline]` line (above). A warmed join looks like this:
+
+| Field | Warmed | Cold (no warm) |
+| --- | --- | --- |
+| `standby` (`report.standby.outcome`) | `used` (or `awaited`) | `none` |
+| `tokenFromCache` | `true`, `token` about 0 ms | `false`, or no token step at all |
+| `tapToConnectStart` | small (expected; `prepare` runs first) | your app work before connect |
+| `wsOpen` | near 0 (expected; socket already open) | 1 to 1.5 s on mobile (QudaLive field log) |
+
+- `standby: none`: nothing was warmed for this url + token. Either no warm
+  ran (also: the app came back from the background, where
+  `closeGravixStandbys()` closed them, and nothing re-warmed), the request at
+  the tap differs from the warmed one (name, `canPublish`), or the connect
+  hook dialled `target.url` itself instead of `GravixPrejoin.defaultConnect`.
+- `dead` / `expired`: the socket was opened but closed under the app (network
+  change, carrier NAT) or was older than about 110 s: the list stopped
+  re-warming (see `startListWarm`).
+- No `token` step: the join did not go through `GravixJoin` with a token
+  provider, or a connect hook dropped `target.tokenTiming` (use
+  `defaultConnect`).
+- `ice` stays high on a warmed join: that is the network path (`pair`,
+  `fallbackDetected` in the report), not the warm.
+
+The `onEvent` log shows the same from GravixJoin's side: `warm` lines with
+`cached` / `fetched`, then `prejoinStart`, `tokenReady cached`, `connected`,
+`attached`.
 
 ## Ping, diagnostics and SDK logs
 
@@ -274,6 +568,36 @@ import {
   diagnostics `errors`. `gravixEffectCameraOpen()` tells whether the effect
   camera holds the camera now. Turn the guard off with
   `registerGlobals({ cameraGuard: false })` or `gravixSetCameraGuard(false)`.
+
+## Video quality by device (720p on strong phones)
+
+`getGravixVideoProfile()` reads the device once (RAM, low-RAM flag, CPU
+cores, SoC, a hardware 720p30 H.264 encoder, thermal state) and returns camera
+settings for its tier, ready for `GravixRoomCamera`:
+
+```ts
+import { getGravixVideoProfile, GravixRoomCamera } from 'gravix-rtc-react-native';
+
+const p = await getGravixVideoProfile({ codec: 'h264' }); // codec optional: omitted = the room's default
+const camera = new GravixRoomCamera(room, {
+  shortSide: p.shortSide,
+  captureFps: p.captureFps,
+  publishOptions: p.publishOptions,
+  videoEffect, // optional, e.g. a GravixBeautyEffect
+});
+```
+
+| tier | when | capture | top layer | lower rungs |
+| --- | --- | --- | --- | --- |
+| `high` | Android: >= 7 GB RAM, >= 8 cores, hardware 720p30 H.264 encoder, not Unisoc/Spreadtrum; iOS: >= 3.5 GB | 720p / 30 fps | 2.2 Mbps | 360p 500 kbps, 180p 160 kbps |
+| `standard` | everything else | 540p / 30 fps | 1.5 Mbps | 180p 160 kbps |
+| `low` | low-RAM device or < 3 GB RAM | 540p / 24 fps | 1.1 Mbps | 180p 160 kbps |
+
+A hot device (Android thermal status severe or worse, iOS serious or critical)
+drops one tier; the thermal state is read once with the rest. Web, or a native
+build without the device check: `standard`. `getGravixDeviceTier()`,
+`getGravixDeviceInfo()` (the raw facts) and `gravixTierFor(info)` (the rules,
+pure) are exported too; `getGravixVideoProfile({ tier })` skips the device read.
 
 ## Native-only features
 

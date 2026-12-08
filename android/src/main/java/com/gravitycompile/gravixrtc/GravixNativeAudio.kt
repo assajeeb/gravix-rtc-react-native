@@ -6,7 +6,6 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import com.gravitycompile.gravixrtc.music.MusicMicRelease
 import com.gravitycompile.gravixrtc.music.MusicMixerEngine
 import com.gravitycompile.gravixrtc.processing.GxCaptureSwitcher
@@ -78,7 +77,7 @@ object GravixNativeAudio {
     try {
       eventSink?.invoke(name, payload)
     } catch (t: Throwable) {
-      Log.w(TAG, "event $name not delivered: $t")
+      GxLog.w(TAG, "event $name not delivered: $t")
     }
   }
 
@@ -122,7 +121,7 @@ object GravixNativeAudio {
           } catch (e: Failure) {
             fail(e.code, e.message ?: e.code)
           } catch (e: Throwable) {
-            Log.e(TAG, "$method failed", e)
+            GxLog.e(TAG, "$method failed", e)
             fail("MIXER_ERROR", e.message ?: e.javaClass.simpleName)
           }
         }
@@ -158,7 +157,7 @@ object GravixNativeAudio {
     } catch (e: RejectedExecutionException) {
       fail("UNAVAILABLE", "worker unavailable")
     } catch (e: Throwable) {
-      Log.e(TAG, "$method failed", e)
+      GxLog.e(TAG, "$method failed", e)
       fail("NATIVE_ERROR", "${e.javaClass.simpleName}: ${e.message}")
     }
   }
@@ -205,7 +204,7 @@ object GravixNativeAudio {
       val ok = try {
         if (released) MusicMicRelease.release(adm) else MusicMicRelease.restore(adm, waitOpen, timeoutMs)
       } catch (t: Throwable) {
-        Log.w(TAG, "setRecorderReleased($released) failed", t)
+        GxLog.w(TAG, "setRecorderReleased($released) failed", t)
         false
       }
       done(ok)

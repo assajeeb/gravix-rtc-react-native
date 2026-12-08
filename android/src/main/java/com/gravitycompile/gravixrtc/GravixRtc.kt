@@ -56,16 +56,36 @@ object GravixRtc {
         // true loads it once on a background thread at setup instead, together with the
         // platform TLS stack (trust store + default SSL context) the join WebSocket needs.
         prewarmNetworking: Boolean = true,
+        // 0.7.0: libwebrtc's own logcat output follows the SDK log level (off in a release build
+        // = nothing; GxWebrtcLogGate). Non-null forces libwebrtc logging at this severity
+        // whatever the level (device harness / support builds). Setting
+        // WebRTCModuleOptions.loggingSeverity directly is overridden while the level is off.
+        webrtcLogSeverity: org.webrtc.Logging.Severity? = null,
+        // 0.7.0: audio routing (AudioSwitch) runs on the shared "gravix-audio-session" thread
+        // instead of the main looper. Rollback: false = main looper (0.6.x).
+        audioThread: Boolean = true,
     ) {
+        com.gravitycompile.gravixrtc.audio.AudioSwitchManager.useAudioThread = audioThread
         this.audioType = audioType
+        GxWebrtcLogGate.captureAppOptions()
+        GxWebrtcLogGate.forcedSeverity = webrtcLogSeverity
+        GxWebrtcLogGate.apply()
         this.audioScenario = GravixAudioHooks.scenarioOf(audioScenario)
         val options = WebRTCModuleOptions.getInstance()
         if (!fieldTrials.isNullOrEmpty()) {
             options.fieldTrials = (options.fieldTrials ?: "") + fieldTrials
         }
-        // video codecs: react-native-webrtc's own factories (hardware H.264, software VP8 /
-        // VP9 / AV1; VP8 simulcast runs in libvpx). Its WebRTC build has no Java simulcast
-        // encoder adapter for hardware encoders.
+        // video codecs: react-native-webrtc's codec list (hardware H.264, software VP8 / VP9 /
+        // AV1). 0.7.0: hardware H.264 goes through libwebrtc's simulcast adapter so every
+        // simulcast layer is really sent (GxVideoEncoderFactory). Only with the webrtc-sdk
+        // build (default; gravixWebrtcSdk=false = jitsi = the old single-stream H.264), and
+        // only when the app set no factories of its own. The decoders stay react-native-webrtc's
+        // (the module replaces BOTH when either one is missing).
+        if (options.videoEncoderFactory == null && options.videoDecoderFactory == null &&
+            GxVideoEncoderFactory.available()) {
+            options.videoEncoderFactory = GxVideoEncoderFactory()
+            options.videoDecoderFactory = GxVideoEncoderFactory.decoders()
+        }
         setupAdm(context.applicationContext)
         // voice effects / noise suppression / room music run in this module's recorder seam
         options.audioDeviceModule = adm
@@ -96,13 +116,13 @@ object GravixRtc {
                 tmf.init(null as java.security.KeyStore?)
                 javax.net.ssl.SSLContext.getDefault()
             } catch (t: Throwable) {
-                android.util.Log.w("GravixRtc", "TLS warm-up skipped: ${t.javaClass.simpleName}")
+                GxLog.w("GravixRtc", "TLS warm-up skipped: ${t.javaClass.simpleName}")
             }
             try {
                 android.webkit.CookieManager.getInstance()
             } catch (t: Throwable) {
                 // no WebView on the device: React Native's networking copes the same way
-                android.util.Log.w("GravixRtc", "cookie warm-up skipped: ${t.javaClass.simpleName}")
+                GxLog.w("GravixRtc", "cookie warm-up skipped: ${t.javaClass.simpleName}")
             }
         }, "gravix-net-warmup").apply { isDaemon = true; start() }
     }
@@ -125,6 +145,7 @@ object GravixRtc {
             options.audioDeviceModule = null
         }
         GravixAudioHooks.onReload()
+        GxWebrtcLogGate.apply()
         adm?.release()
         adm = null
         // A reload (e.g. Fast Refresh in debug) needs a fresh module.

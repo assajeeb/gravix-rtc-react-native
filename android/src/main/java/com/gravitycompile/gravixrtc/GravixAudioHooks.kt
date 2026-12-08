@@ -3,7 +3,6 @@
 package com.gravitycompile.gravixrtc
 
 import android.content.Context
-import android.util.Log
 import android.os.Build
 import com.gravitycompile.gravixrtc.music.MusicMicRelease
 import com.gravitycompile.gravixrtc.music.MusicMixerEngine
@@ -88,7 +87,7 @@ object GravixAudioHooks {
     try {
       MusicMicRelease.restoreNow(installedAdm, why, orphanOnly)
     } catch (t: Throwable) {
-      Log.w(TAG, "[GravixAudio] recorder safety net failed ($why): $t")
+      GxLog.w(TAG, "[GravixAudio] recorder safety net failed ($why): $t")
     }
   }
 
@@ -100,9 +99,9 @@ object GravixAudioHooks {
     try {
       if (JavaAudioDeviceModule.isBuiltInNoiseSuppressorSupported()) adm.setNoiseSuppressorEnabled(true)
     } catch (t: Throwable) {
-      Log.w(TAG, "[GravixAudio] platform NS not enabled: $t")
+      GxLog.w(TAG, "[GravixAudio] platform NS not enabled: $t")
     }
-    Log.i(TAG, "[GravixAudio] hooks installed scenario=$audioScenario")
+    GxLog.i(TAG, "[GravixAudio] hooks installed scenario=$audioScenario")
   }
 
   /**
@@ -114,7 +113,7 @@ object GravixAudioHooks {
     try {
       MusicMixerEngine.stop()
     } catch (t: Throwable) {
-      Log.w(TAG, "[GravixAudio] music stop on reload failed: $t")
+      GxLog.w(TAG, "[GravixAudio] music stop on reload failed: $t")
     }
     MusicMicRelease.restoreNow(installedAdm, "reload")
     MusicMixerEngine.captureMuted = false

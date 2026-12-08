@@ -16,6 +16,7 @@ import './ios/autoAttach.js';
 export { registerGlobals, type RegisterGlobalsOptions, type GravixReactNativeGlobal, } from './registerGlobals.js';
 export { default as AudioSession, AndroidAudioTypePresets, type AndroidAudioTypeOptions, type AndroidAudioOutput, type AudioConfiguration, type AudioOutputId, type AppleAudioCategory, type AppleAudioCategoryOption, type AppleAudioConfiguration, type AppleAudioMode, } from './audio/AudioSession.js';
 export { setupIOSAudioManagement, getDefaultAppleAudioConfigurationForAudioState, type AudioEngineConfigurationState, type IOSAudioSessionPolicy, } from './audio/AudioManager.js';
+export { GravixRecordableAudio, gravixRecordableAudio, type GravixPlayoutProfile, } from './audio/recordableAudio.js';
 export { VideoView, type VideoViewProps } from './components/VideoView.js';
 export { GravixPingChip, useGravixPing, type GravixPingChipProps, } from './components/GravixPingChip.js';
 export { GravixDiagnosticsOverlay, useGravixDiagnostics, } from './components/GravixDiagnosticsOverlay.js';
@@ -35,6 +36,7 @@ export { gravixUseAudioScenario, type GravixAudioScenario, } from './features/au
 export { GravixScreenShare } from './features/screenShare.js';
 export { gravixPublishStallRecovery, DEFAULT_STALL_RECOVERY, stallLinkVerdict, stallRecoveryLimits, type StallLinkCause, type StallLinkVerdict, type StallRecoveryCause, type StallRecoveryConfig, type StallRecoveryEvent, type StallRecoveryMode, type StallSample, type StallWindowEntry, } from './features/publishStallRecovery.js';
 export { GravixBeautyEffect, GravixRoomCamera, GRAVIX_CAMERA_PUBLISH_OPTIONS, gravixEffects, type GravixBeautyEffectOptions, type GravixCameraEffect, type GravixCameraOpenOptions, type GravixCameraPosition, type GravixEffectsCameraLike, type GravixEffectsModuleLike, type GravixEffectsOutputLike, type GravixPackAvailabilityLike, type GravixRoomCameraOptions, type GravixRoomCameraState, type GravixVideoEffect, type GravixVideoEffectTarget, } from './features/beauty.js';
+export { getGravixDeviceInfo, getGravixDeviceTier, getGravixVideoProfile, gravixTierFor, gravixVideoProfileFor, type GravixDeviceInfo, type GravixDeviceTier, type GravixVideoProfile, type GravixVideoProfileOptions, } from './features/videoQuality.js';
 export { GRAVIX_RTC_RN_VERSION } from './version.js';
 export { gravixEffectCameraOpen, gravixSetCameraGuard, } from './features/cameraGuard.js';
 export { gravixLogLevel, gravixSetLogLevel, type GravixLogLevel, } from './features/sdkLogs.js';

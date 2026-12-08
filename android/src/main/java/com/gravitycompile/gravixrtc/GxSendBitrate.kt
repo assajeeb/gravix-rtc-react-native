@@ -2,7 +2,6 @@
 
 package com.gravitycompile.gravixrtc
 
-import android.util.Log
 import com.facebook.react.bridge.ReactApplicationContext
 import org.webrtc.PeerConnection
 
@@ -32,10 +31,10 @@ internal object GxSendBitrate {
       val pc = m.invoke(module, pcId) as? PeerConnection
         ?: return mapOf("ok" to false, "error" to "no peer connection $pcId")
       val ok = pc.setBitrate(null, startBps, null)
-      Log.i(TAG, "reseed pc=$pcId start=$startBps ok=$ok")
+      GxLog.i(TAG, "reseed pc=$pcId start=$startBps ok=$ok")
       mapOf("ok" to ok)
     } catch (t: Throwable) {
-      Log.w(TAG, "reseed failed: $t")
+      GxLog.w(TAG, "reseed failed: $t")
       mapOf("ok" to false, "error" to t.toString())
     }
   }

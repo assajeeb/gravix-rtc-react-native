@@ -1,5 +1,98 @@
 # Changelog
 
+## 0.7.0 — 2026-12-08
+
+Update together with gravix-rtc 0.12.1 (React Native sends the first offer
+with the join request: one network round trip less) and
+react-native-gravix-effects(-webrtc) 1.6.2 (needed when effects are used:
+1.6.1 does not compile against the new libwebrtc).
+
+- Android H.264 simulcast (the fix for blurry / frozen video on weak
+  viewers): libwebrtc is now `io.github.webrtc-sdk:android` 150.7871.09 (the
+  build the Flutter SDK uses) instead of `org.jitsi:webrtc` 155.0.1, and H.264
+  goes through libwebrtc's `SimulcastVideoEncoderFactory` with one hardware
+  encoder per layer. Before, an H.264 host sent ONE full-size stream in the
+  180p slot (server: "publisher sends more than it declared", only rid q), so
+  viewers had no small layer. Verified 2026-12-08: Snapdragon and MediaTek
+  hosts send 540x960 + 180x320, both hardware. Phones whose H.264 encoder
+  allows fewer than 4 instances keep the single-stream path. Rollback (one
+  flag): `gravixWebrtcSdk=false` in the app's `gradle.properties`. Needs
+  react-native-gravix-effects(-webrtc) 1.6.2 when effects are used.
+- Audio session start/stop run in call order on the audio thread, so a start
+  right after a quick stop is no longer skipped; `GravixAudio` lines (SDK log
+  level info) show start / activate / device list / stop and a warning when
+  the 3 s mode switch wait times out. Verified 2026-12-08: speaker route on
+  Xiaomi and Infinix with the audio thread on and off, wired headset
+  plug / unplug mid-call.
+- No libwebrtc logs in release: at SDK log level `off` (the release default)
+  react-native-webrtc gets no logger and `org.webrtc.Logging` is off (0 lines
+  in a release session, was ~220). `GravixRtc.setup(webrtcLogSeverity = ...)`
+  turns them on for debugging; a level change applies from the next WebRTC
+  module start.
+- Video quality by device: `getGravixVideoProfile({ tier?, codec? })` returns
+  `{ tier, shortSide, captureFps, publishOptions }` for `GravixRoomCamera`.
+  Tiers `high` (720p / 30 fps, 2.2 Mbps + 360p and 180p rungs), `standard`
+  (540p / 30 fps, 1.5 Mbps + 180p) and `low` (540p / 24 fps, 1.1 Mbps + 180p),
+  picked from RAM, low-RAM flag, CPU cores, SoC (Unisoc/Spreadtrum never
+  `high`), a hardware 720p30 H.264 encoder (Android) and the thermal state
+  (hot = one tier down). Also `getGravixDeviceTier()`, `getGravixDeviceInfo()`
+  and the pure rules `gravixTierFor(info)`. New TurboModule method
+  `getDeviceInfo` (Android + iOS); an older native build or web gives
+  `standard`.
+- Join speed (Android): the audio session (AudioSwitch: audio focus,
+  MODE_IN_COMMUNICATION, speaker / Bluetooth SCO route, device scanner) runs
+  on its own `gravix-audio-session` thread instead of the main thread. A field
+  join (2026-12-08) showed a 478 ms audio-service call holding the main thread
+  as the room screen opened (38 skipped frames); React Native's JS timers run
+  on the main thread's frame clock, so the join's timers waited too. Focus
+  changes still reach the listener on the main thread. Rollback (one flag):
+  `GravixRtc.setup(audioThread = false)` (or
+  `AudioSwitchManager.useAudioThread = false` before React Native starts).
+
+## 0.6.3 — 2026-12-08
+
+- Native logs follow the SDK log level. The package's Android (logcat) and
+  iOS (NSLog) lines ([GravixAudio], [GravixNS], [GravixFX], [GravixMusic],
+  [GravixAudioDevice], the recorder seam, music engine, ...) now go through a
+  native gate set by `gravixSetLogLevel` / `registerGlobals({ logLevel })`
+  (new TurboModule method `setNativeLogLevel`). A release build (default
+  `off`) prints none of them; a debug build (default `info`) prints them as
+  before. Native starts at `off`, so lines written before JS loads (e.g.
+  Android `GravixRtc.setup()`, the iOS `step=install` lines) no longer print,
+  in debug builds too. An older native binary without the method is ignored.
+  Not gated: the optional DeepFilterNet engine's C error line (`gx_dfn_engine.c`,
+  only in builds with the NS studio pack). The beauty-effects package's lines
+  follow the level through the effects log gate below (effects 1.6.1).
+- Recordable room audio (Android, opt-in): `registerGlobals({ recordableAudio:
+  true })`. Screen recordings miss the room by default because Android's
+  internal-audio capture never records voice-call playback. With the option,
+  a listener (no mic published) plays the room as media (USAGE_MEDIA,
+  ALLOW_CAPTURE_BY_ALL, MODE_NORMAL, media routing), so screen recorders
+  capture it; publishing the mic (and any `getUserMedia({ audio })`) moves
+  back to the voice-call profile (MODE_IN_COMMUNICATION, echo cancellation),
+  unpublishing / leaving returns to media. On the mic the SDK routes the
+  call to a wired headset first, then Bluetooth, else the loudspeaker (never
+  the earpiece) when the app started no audio session. The switch runs mid-call: the
+  running WebRTC playout moves to a new AudioTrack with the new attributes (no
+  reconnect; verified on an Android 13 phone). Media is taken only while a room
+  is connecting / connected and only once the playout really moved (never
+  without the audio device module or while room music plays); otherwise the
+  session stays on voice and JS is told. No live room left (leave or failed
+  connect): back to voice; one room's leave does not change another's. A
+  native answer later than 1.5 s counts as voice. An app's own
+  `configureAudio({ android: { audioTypeOptions } })` is followed by the
+  mode's profile again. In the media profile there is no earpiece and the volume keys
+  move the media volume. Default off (unchanged, no native call); run-time
+  rollback `gravixRecordableAudio.setEnabled(false)`. Sent through
+  `configureAudio({ android: { playoutProfile } })`, no new native method;
+  an older native binary ignores it. iOS unchanged.
+- Effects log gate: `gravixSetLogLevel` / `registerGlobals({ logLevel })`
+  (release default `off`) also set the beauty-effects package's native log
+  level (`GravixEffects.setLogLevel`, react-native-gravix-effects 1.6.1+;
+  `debug` maps to `info`) when the package is installed; older or missing
+  packages are skipped. The SDK never turns on `perfLog`. Optional peers
+  react-native-gravix-effects / -webrtc now `^1.6.1`.
+
 ## 0.6.2 — 2026-12-08
 
 - Camera guard (behaviour change). While a `GravixRoomCamera` runs with an

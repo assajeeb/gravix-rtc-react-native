@@ -1,12 +1,12 @@
 package com.gravitycompile.gravixrtc.music
 
+import com.gravitycompile.gravixrtc.GxLog
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.SystemClock
-import android.util.Log
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -220,7 +220,7 @@ object MusicMixerEngine : CaptureBufferCallback {
         startDelayWatch()
         decoder.start()
         startInterruptionWatch()
-        Log.i(TAG, "music started: ${rate}Hz/${ch}ch loop=$loop monitor=${monitor != null} ${router.describe()}")
+        GxLog.i(TAG, "music started: ${rate}Hz/${ch}ch loop=$loop monitor=${monitor != null} ${router.describe()}")
         return durationMs()
     }
 
@@ -320,7 +320,7 @@ object MusicMixerEngine : CaptureBufferCallback {
         stopDelayWatch()
         router.end()
         com.gravitycompile.gravixrtc.processing.GxNoiseProcessor.onMusic(false)
-        Log.i(TAG, "music stopped $routeInfo")
+        GxLog.i(TAG, "music stopped $routeInfo")
     }
 
     // ---- interruptions (phone call / audio focus) ----
@@ -362,7 +362,7 @@ object MusicMixerEngine : CaptureBufferCallback {
         if (s.paused || s.pauseRequested) return // already paused by the user
         s.interrupted = reason
         requestPause(s)
-        Log.i(TAG, "music interrupted: $reason")
+        GxLog.i(TAG, "music interrupted: $reason")
         listener?.onInterruption(true, reason, false)
     }
 
@@ -371,7 +371,7 @@ object MusicMixerEngine : CaptureBufferCallback {
         if (s.interrupted != reason) return
         s.interrupted = null
         resumeInternal(s)
-        Log.i(TAG, "music resumed after $reason")
+        GxLog.i(TAG, "music resumed after $reason")
         listener?.onInterruption(false, reason, true)
     }
 
@@ -399,7 +399,7 @@ object MusicMixerEngine : CaptureBufferCallback {
         } catch (e: Throwable) {
             if (!postFailureLogged) {
                 postFailureLogged = true
-                Log.e(TAG, "post mix failed, passing the frame through", e)
+                GxLog.e(TAG, "post mix failed, passing the frame through", e)
             }
         }
     }
@@ -419,7 +419,7 @@ object MusicMixerEngine : CaptureBufferCallback {
         } catch (e: Throwable) {
             if (!mixFailureLogged) {
                 mixFailureLogged = true
-                Log.e(TAG, "mix failed, passing the capture through", e)
+                GxLog.e(TAG, "mix failed, passing the capture through", e)
             }
             captureTimeNs
         } finally {
@@ -610,7 +610,7 @@ class MonitorPlayer private constructor(private val track: AudioTrack) {
             track.play()
             MonitorPlayer(track)
         } catch (e: Exception) {
-            Log.w("GxMusicMonitor", "monitor unavailable: $e")
+            GxLog.w("GxMusicMonitor", "monitor unavailable: $e")
             null
         }
     }

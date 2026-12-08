@@ -32,6 +32,19 @@ export interface Spec extends TurboModule {
      */
     regionStoreGet(key: string): Promise<string | null>;
     regionStoreSet(key: string, value: string): Promise<void>;
+    /**
+     * The SDK log level for this package's native lines (0.6.3): `off` |
+     * `error` | `warn` | `info` | `debug`. Native starts at `off`; JS sets it
+     * from `gravixSetLogLevel` (release default `off`, debug `info`).
+     */
+    setNativeLogLevel(level: string): void;
+    /**
+     * Raw device facts for the per-device video tier (0.7.0):
+     * `{ platform, totalRamMb, isLowRamDevice, cpuCores, socManufacturer,
+     * socModel, hardware, sdkInt, hwAvcMax720p30, thermalStatus }`. The tier
+     * rules are in JS (`src/features/videoQuality.ts`).
+     */
+    getDeviceInfo(): Promise<Object>;
 }
 declare const _default: Spec | null | undefined;
 export default _default;

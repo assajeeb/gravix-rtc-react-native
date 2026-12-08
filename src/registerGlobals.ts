@@ -30,6 +30,10 @@ import {
   type GravixNetInfoSource,
 } from './features/networkInfo';
 import { installRemoteVolumeHook } from './audio/remoteVolume';
+import {
+  gravixRecordableAudio,
+  installRecordableAudioHook,
+} from './audio/recordableAudio';
 import { gravixRoomMicPolicy, installRoomMicHooks } from './micPolicy';
 import {
   gravixPublishStallRecovery,
@@ -129,6 +133,21 @@ export interface RegisterGlobalsOptions {
    * the refresh timer re-measures. A no-op on gravix-rtc 0.11 and older.
    */
   networkInfo?: GravixNetInfoSource;
+  /**
+   * Android: recordable room audio (opt-in, default false). Screen recorders
+   * capture "internal audio" through AudioPlaybackCapture, which never
+   * captures voice-call playback, so by default a screen recording of a room
+   * is silent. true = while no microphone is published, the room plays as
+   * media (USAGE_MEDIA, ALLOW_CAPTURE_BY_ALL, audio mode NORMAL, media
+   * routing: no earpiece, the volume keys move the media volume); while the
+   * local mic is published (muted or not) and from a mic capture on, the
+   * default voice-call profile (MODE_IN_COMMUNICATION, echo cancellation).
+   * The switch runs mid-call on mic publish / unpublish. Run time:
+   * `gravixRecordableAudio.setEnabled(false)` (rollback) / `(true)`. Capture needs Android 10+ and
+   * the app's manifest must not set `allowAudioPlaybackCapture="false"`.
+   * No effect on iOS. See `GravixRecordableAudio`.
+   */
+  recordableAudio?: boolean;
 }
 
 /** What the gravix-rtc core reads to tell it runs in React Native (`getReactNativeOs`). */
@@ -169,8 +188,11 @@ export function registerGlobals(options: RegisterGlobalsOptions = {}): void {
       opts.noiseSuppressionOnJoin || null;
     installAndroidCaptureConstraints({
       webrtcAgc: opts.androidWebRtcAgc,
-      beforeAudioCapture: () =>
-        GravixNoiseSuppression.instance.processingForCapture(),
+      beforeAudioCapture: () => {
+        // recordable audio: the voice profile before the mic opens (no-op when off)
+        gravixRecordableAudio.onMicCaptureStarting();
+        return GravixNoiseSuppression.instance.processingForCapture();
+      },
     });
   }
   // outermost getUserMedia wrapper: keeps a live effect camera from being evicted
@@ -199,6 +221,13 @@ export function registerGlobals(options: RegisterGlobalsOptions = {}): void {
   gravixRoomMicPolicy.releasesMic = opts.muteReleasesMic;
   if (opts.muteReleasesMic) installRoomMicHooks(Room);
   installRemoteVolumeHook(Room);
+  if (Platform.OS === 'android') {
+    // the tap does nothing while the mode is off; installed so
+    // gravixRecordableAudio.setEnabled(true) also works at run time
+    installRecordableAudioHook(Room);
+    if (opts.recordableAudio === true)
+      gravixRecordableAudio.setEnabled(true).catch(() => {});
+  }
   if (opts.publishStallRecovery !== false && Platform.OS === 'android') {
     if (typeof opts.publishStallRecovery === 'object')
       Object.assign(

@@ -5,7 +5,6 @@
 package com.gravitycompile.gravixrtc
 
 import android.media.AudioAttributes
-import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -14,6 +13,10 @@ import com.facebook.react.bridge.WritableMap
 import com.gravitycompile.gravixrtc.audio.AudioDeviceKind
 import com.gravitycompile.gravixrtc.audio.AudioManagerUtils
 import com.gravitycompile.gravixrtc.audio.AudioSwitchManager
+import com.gravitycompile.gravixrtc.audio.GxPlayoutProfile
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import org.webrtc.audio.WebRtcAudioTrackHelper
 
 /**
@@ -29,6 +32,13 @@ class GravixRtcModule(reactContext: ReactApplicationContext) :
             com.gravitycompile.gravixrtc.music.MusicMixerEngine.onAudioFocusChange(change)
         }
     }
+
+    /** Recordable room audio: its switches, apart from AudioSwitchManager's own queue. */
+    private val profileHandler = Handler(Looper.getMainLooper())
+
+    /** The playout profile the session runs (recordable room audio); voice by default. */
+    @Volatile
+    private var appliedProfile: String = GxPlayoutProfile.COMMUNICATION
 
     override fun getName(): String = NAME
 
@@ -51,7 +61,16 @@ class GravixRtcModule(reactContext: ReactApplicationContext) :
     override fun configureAudio(config: ReadableMap, promise: Promise) {
         try {
             applyAndroidConfig(config)
-            promise.resolve(null)
+            val android = if (config.hasKey("android")) config.getMap("android") else null
+            val profile = android?.stringOrNull("playoutProfile")
+            if (profile == null) {
+                promise.resolve(null)
+            } else {
+                // resolves with what the session really runs once the switch is done
+                // forceMode (default true): MODE_IN_COMMUNICATION even without a started session
+                val force = android.takeIf { it.hasKey("forceMode") }?.getBoolean("forceMode") ?: true
+                applyPlayoutProfile(profile, force) { promise.resolve(it) }
+            }
         } catch (e: Exception) {
             promise.reject("configureAudio", e.message, e)
         }
@@ -110,8 +129,88 @@ class GravixRtcModule(reactContext: ReactApplicationContext) :
         if (adm != null && attributesBuilder != null) {
             WebRtcAudioTrackHelper.setAudioOutputAttributes(adm, attributesBuilder.build())
         } else {
-            Log.w(NAME, "configureAudio: GravixRtc.setup() was not called; playback attributes unchanged")
+            GxLog.w(NAME, "configureAudio: GravixRtc.setup() was not called; playback attributes unchanged")
         }
+    }
+
+    /**
+     * Recordable room audio (0.6.3, src/audio/recordableAudio.ts). Runs on its own main-thread
+     * handler (AudioSwitchManager.start / stop clear their handler's queue, which would drop a
+     * pending switch and leave the JS await without an answer). Answers
+     * `{ playoutProfile, detail }`: the profile the session really runs afterwards.
+     */
+    private fun applyPlayoutProfile(name: String, forceMode: Boolean, done: (WritableMap) -> Unit) {
+        val profile = GxPlayoutProfile.of(name, Build.VERSION.SDK_INT)
+        if (profile == null) {
+            done(profileResult("unknown playoutProfile '$name'"))
+            return
+        }
+        profileHandler.post {
+            val detail = try {
+                runPlayoutProfile(profile, forceMode)
+            } catch (t: Throwable) {
+                "failed: $t"
+            }
+            GxLog.i(NAME, "playoutProfile ${profile.name} force=$forceMode: now $appliedProfile " +
+                "mode=${GxPlayoutProfile.modeName(audioManager.currentAudioMode())} ($detail)")
+            done(profileResult(detail))
+        }
+    }
+
+    private fun profileResult(detail: String): WritableMap = Arguments.createMap().apply {
+        putString("playoutProfile", appliedProfile)
+        // the device's real audio mode after the switch (e.g. "inCommunication", "normal")
+        putString("audioMode", GxPlayoutProfile.modeName(audioManager.currentAudioMode()))
+        putString("detail", detail)
+    }
+
+    /**
+     * Main thread. "media" (listener: USAGE_MEDIA, ALLOW_CAPTURE_BY_ALL, MODE_NORMAL, media
+     * routing) is taken only when the playout really moved (or will start) on media: the mode
+     * follows the playout, never the other way round (a voice-usage track in MODE_NORMAL plays
+     * on the earpiece). "communication" (on the mic): MODE_IN_COMMUNICATION first, then the
+     * playout. [appliedProfile] is tracked here, never read back from WebRTC's attribute field.
+     */
+    private fun runPlayoutProfile(profile: GxPlayoutProfile, forceMode: Boolean): String {
+        val adm = GravixRtc.audioDeviceModule
+        if (profile.name == GxPlayoutProfile.MEDIA) {
+            GxPlayoutProfile.mediaBlockedBy(
+                adm != null,
+                com.gravitycompile.gravixrtc.music.MusicMixerEngine.isActive(),
+            )?.let { why -> return "kept voice: $why" }
+            val playout = WebRtcAudioTrackHelper.switchPlayoutAttributes(adm!!, attributesFor(adm, profile))
+            if (!GxPlayoutProfile.playoutFollowed(playout)) {
+                // the old track still plays: the whole session goes (back) to voice
+                val voice = GxPlayoutProfile.of(GxPlayoutProfile.COMMUNICATION, Build.VERSION.SDK_INT)!!
+                // a voice track needs the call mode (else it plays on the earpiece)
+                return "kept voice: playout $playout; ${runPlayoutProfile(voice, true)}"
+            }
+            audioManager.applyModeProfileOnMainThread(
+                profile.audioMode, profile.usage, profile.contentType, profile.streamType, false)
+            appliedProfile = GxPlayoutProfile.MEDIA
+            return "playout $playout"
+        }
+        // mode first (the echo canceller needs the call path), then the playout
+        audioManager.applyModeProfileOnMainThread(
+            profile.audioMode, profile.usage, profile.contentType, profile.streamType, forceMode)
+        appliedProfile = GxPlayoutProfile.COMMUNICATION
+        if (adm == null) return "no audio device module"
+        return "playout " + WebRtcAudioTrackHelper.switchPlayoutAttributes(adm, attributesFor(adm, profile))
+    }
+
+    private fun attributesFor(
+        adm: org.webrtc.audio.JavaAudioDeviceModule,
+        profile: GxPlayoutProfile,
+    ): AudioAttributes {
+        val b = AudioAttributes.Builder(WebRtcAudioTrackHelper.getAudioOutputAttributes(adm))
+            .setUsage(profile.usage)
+            .setContentType(profile.contentType)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // media: capturable by all; voice: the AudioAttributes default (voice playback stays
+            // uncapturable by apps whatever the policy)
+            b.setAllowedCapturePolicy(profile.capturePolicy ?: GxPlayoutProfile.ALLOW_CAPTURE_BY_ALL)
+        }
+        return b.build()
     }
 
     override fun startAudioSession(promise: Promise) {
@@ -149,6 +248,12 @@ class GravixRtcModule(reactContext: ReactApplicationContext) :
     // iOS only.
     override fun setWebRTCAudioConfiguration(config: ReadableMap?) = Unit
 
+    override fun setNativeLogLevel(level: String) {
+        GxLog.setLevel(level)
+        // libwebrtc's logcat output follows (JUL at once, module options from the next start)
+        GxWebrtcLogGate.apply()
+    }
+
     // Region cache of the gravix-rtc core (src/features/regionStore.ts).
     private val regionStore by lazy {
         reactApplicationContext.applicationContext
@@ -172,6 +277,19 @@ class GravixRtcModule(reactContext: ReactApplicationContext) :
         }
     }
 
+    // Device facts for the per-device video tier (src/features/videoQuality.ts).
+    // Off the module thread: the MediaCodecList walk can take ~100 ms.
+    override fun getDeviceInfo(promise: Promise) {
+        val context = reactApplicationContext.applicationContext
+        Thread({
+            try {
+                promise.resolve(GxDeviceInfo.read(context))
+            } catch (e: Throwable) {
+                promise.reject("getDeviceInfo", e.message, e)
+            }
+        }, "gravix-device-info").start()
+    }
+
     override fun invalidate() {
         audioManager.stop()
         GravixRtc.invalidate(reactApplicationContext)
@@ -183,7 +301,7 @@ class GravixRtcModule(reactContext: ReactApplicationContext) :
 
     companion object {
         const val NAME = "GravixRtc"
-        const val NATIVE_VERSION = "0.6.1"
+        const val NATIVE_VERSION = "0.7.0"
         const val REGION_STORE_PREFS = "gravix_rtc_region_store"
 
         /** Keep in sync with `NATIVE_FEATURES` in src/unsupported.ts and the iOS module. */

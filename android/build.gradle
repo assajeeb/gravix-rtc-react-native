@@ -7,6 +7,12 @@ ext.GravixRtc = [
   // reflection, the keep rules and the JVM contract test are checked against this
   // exact build, so it is pinned strictly here.
   webrtcVersion: "155.0.1",
+  // 0.7.0: the WebRTC build used instead of org.jitsi:webrtc (rollback: gravixWebrtcSdk=false in
+  // the app's gradle.properties). It carries libwebrtc's SimulcastVideoEncoderFactory, which the
+  // jitsi build lacks: without it a hardware H.264 camera sends ONE full-size stream in the
+  // lowest simulcast slot (server log 2026-12-08: rid "q" carried 528x960), so viewers had no
+  // small layer to fall back to. Same library family as Flutter gravix_rtc (flutter_webrtc).
+  webrtcSdkVersion: "150.7871.09",
   // audioswitch commit of the AudioSwitchManager port.
   audioswitchVersion: "89582c47c9a04c62f90aa5e57251af4800a62c9a",
 ]
@@ -26,6 +32,27 @@ ext.getExtOrDefault = { prop ->
 //   gravixNsStudioDir=/path/with/the/so/files   (offline / CI cache), or
 //   gravixNsStudioUrl=<base url>                (default: the public gravix_rtc repo).
 // Without it, studio mode reports studio_unavailable and RNNoise (standard) runs.
+def gravixWebrtcSdk = (rootProject.findProperty("gravixWebrtcSdk") ?: "true").toString().toBoolean()
+if (gravixWebrtcSdk) {
+  // react-native-webrtc pulls org.jitsi:webrtc into the APP's graph, so the swap has to apply to
+  // every project's configurations, not only this library's.
+  def webrtcSdk = "io.github.webrtc-sdk:android:${getExtOrDefault('webrtcSdkVersion')}"
+  rootProject.allprojects { p ->
+    p.configurations.configureEach { c ->
+      // A configuration some plugin resolved already cannot take a substitution: skip it rather
+      // than fail the build (Isolated Projects / configuration cache: see README).
+      if (c.state != Configuration.State.UNRESOLVED) return
+      try {
+        c.resolutionStrategy.dependencySubstitution {
+          substitute(module("org.jitsi:webrtc")).using(module(webrtcSdk))
+            .because("gravix-rtc-react-native: hardware H.264 simulcast (gravixWebrtcSdk=false = jitsi)")
+        }
+      } catch (Exception e) {
+        logger.warn("gravix-rtc-react-native: WebRTC swap skipped for ${p.path}:${c.name} (${e.class.simpleName})")
+      }
+    }
+  }
+}
 def gravixNsStudio = (rootProject.findProperty("gravixNsStudio") ?: "false").toString().toBoolean()
 def gravixNsStudioFiles = [
   "libgxort.so"            : "385c89a98d61cac5c93f279fec35d9b98ba43973bede6725456a47af7aa90b73",
@@ -158,8 +185,15 @@ repositories {
 dependencies {
   implementation "com.facebook.react:react-android"
   implementation project(":react-native-webrtc")
-  api("org.jitsi:webrtc") {
-    version { strictly getExtOrDefault('webrtcVersion') }
+  if (gravixWebrtcSdk) {
+    api "io.github.webrtc-sdk:android:${getExtOrDefault('webrtcSdkVersion')}"
+  } else {
+    api("org.jitsi:webrtc") {
+      version { strictly getExtOrDefault('webrtcVersion') }
+    }
+    // GxVideoEncoderFactory compiles against SimulcastVideoEncoderFactory; it is never loaded
+    // on this build (GravixRtc checks for the class first).
+    compileOnly "io.github.webrtc-sdk:android:${getExtOrDefault('webrtcSdkVersion')}"
   }
   api "com.github.davidliu:audioswitch:${getExtOrDefault('audioswitchVersion')}"
   implementation "androidx.annotation:annotation:1.9.1"

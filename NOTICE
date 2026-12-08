@@ -35,6 +35,9 @@ is no upstream attribution notice to carry over.)
 - `android/src/main/java/com/gravitycompile/gravixrtc/GravixRtc.kt`,
   `GravixRtcModule.kt`, `audio/*`
 - `android/src/main/java/org/webrtc/audio/WebRtcAudioTrackHelper.kt`
+- `android/src/main/java/com/gravitycompile/gravixrtc/GxVideoEncoderFactory.kt`
+  (adapted from flutter_webrtc's `SimulcastVideoEncoderFactoryWrapper`,
+  Copyright 2017 Lyo Kato, 2017-2021 Shiguredo Inc., Apache-2.0)
 - `ios/GravixRtc.mm`, `ios/GravixRtcSetup.m`
 
 ## Native audio cores (vendored from the Flutter `gravix_rtc` SDK, 0.12.2)
@@ -61,6 +64,8 @@ builds:
   engine and its React Native bridge (peer dependency).
 - `org.jitsi:webrtc` / CocoaPods `JitsiWebRTC` (BSD-3-Clause, the WebRTC
   project authors).
+- `io.github.webrtc-sdk:android` (BSD-3-Clause, the WebRTC project authors; replaces
+  `org.jitsi:webrtc` from 0.7.0, rollback `gravixWebrtcSdk=false`)
 - `com.github.davidliu:audioswitch` (Apache-2.0, Twilio; fork by David Liu)
   — Android audio routing.
 - `react-native-url-polyfill` (MIT), `web-streams-polyfill` (MIT),

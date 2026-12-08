@@ -2,6 +2,14 @@
 export type GravixLogLevel = 'off' | 'error' | 'warn' | 'info' | 'debug';
 /** true in a debug (Metro / `__DEV__`) build; false in a release build. */
 export declare function gravixIsDebugBuild(): boolean;
+/** The optional effects package's log gate (react-native-gravix-effects 1.6.1+). */
+type EffectsLogApi = {
+    GravixEffects?: {
+        setLogLevel?: (level: string) => Promise<boolean>;
+    };
+};
+/** Test seam: replaces the effects package (null = not installed; undefined = the real one). @internal */
+export declare function setSdkLogsEffectsModuleForTesting(m: EffectsLogApi | null | undefined): void;
 /** The SDK's log level now. */
 export declare function gravixLogLevel(): GravixLogLevel;
 /** Whether a line at `at` is printed at the current level. */
@@ -15,4 +23,5 @@ export declare function gravixLog(at: Exclude<GravixLogLevel, 'off'>, message: s
 export declare function gravixSetLogLevel(level: GravixLogLevel): void;
 /** Applies the level for this build unless the app set one. Called when the package loads. */
 export declare function applyDefaultSdkLogs(): void;
+export {};
 //# sourceMappingURL=sdkLogs.d.ts.map

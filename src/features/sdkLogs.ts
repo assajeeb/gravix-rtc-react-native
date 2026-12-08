@@ -4,8 +4,12 @@
  * The SDK's log level (2026-12-07). One setting for everything the SDK prints:
  * the core's logger (it names the server it connects to, the room and the
  * participant), its step lines ([GravixJoin] / [GravixPub] / [GravixRegion]),
- * react-native-webrtc's debug logger, and this package's own lines
- * ([gravix-beauty], publish stall recovery, diagnostics).
+ * react-native-webrtc's debug logger, this package's own lines
+ * ([gravix-beauty], publish stall recovery, diagnostics) and, since 0.6.3,
+ * this package's native lines (Android logcat, iOS NSLog: [GravixAudio],
+ * [GravixNS], [GravixFX], [GravixMusic], ...) and the beauty-effects
+ * package's native lines (react-native-gravix-effects 1.6.1+, when
+ * installed). Native starts at `off` and follows the level once JS sets it.
  *
  * Default: `off` in a release build (`__DEV__` false), so a release app prints
  * nothing from the SDK; `info` in a debug build. Change it with
@@ -14,6 +18,7 @@
  */
 
 import { GravixRegionLog, LogLevel, setLogLevel } from 'gravix-rtc';
+import { nativeModuleOrNull } from '../native/module';
 
 /** off < error < warn < info < debug. */
 export type GravixLogLevel = 'off' | 'error' | 'warn' | 'info' | 'debug';
@@ -43,6 +48,71 @@ function rnWebrtcLogger(): RnWebrtcLogger | undefined {
     return (m?.default ?? m) as RnWebrtcLogger;
   } catch {
     return undefined;
+  }
+}
+
+/** Passes the level to this package's native code; a no-op when the module or method is missing. */
+function setNativeLogLevel(level: GravixLogLevel): void {
+  try {
+    const native = nativeModuleOrNull() as {
+      setNativeLogLevel?: (level: string) => void;
+    } | null;
+    if (typeof native?.setNativeLogLevel === 'function') {
+      native.setNativeLogLevel(level);
+    }
+  } catch {
+    // not linked (jest, web) or an older native binary
+  }
+}
+
+/** The optional effects package's log gate (react-native-gravix-effects 1.6.1+). */
+type EffectsLogApi = {
+  GravixEffects?: { setLogLevel?: (level: string) => Promise<boolean> };
+};
+
+let effectsOverride: EffectsLogApi | null | undefined;
+let effectsLoaded: EffectsLogApi | null | undefined;
+
+function effectsModule(): EffectsLogApi | null {
+  if (effectsOverride !== undefined) return effectsOverride;
+  if (effectsLoaded !== undefined) return effectsLoaded;
+  effectsLoaded = null;
+  // Metro: a require inside try/catch is an optional dependency. The webrtc
+  // package re-exports the core one; either has GravixEffects.
+  try {
+    effectsLoaded = require('react-native-gravix-effects') as EffectsLogApi;
+  } catch {
+    try {
+      effectsLoaded =
+        require('react-native-gravix-effects-webrtc') as EffectsLogApi;
+    } catch {
+      // not installed: nothing to gate
+    }
+  }
+  return effectsLoaded;
+}
+
+/** Test seam: replaces the effects package (null = not installed; undefined = the real one). @internal */
+export function setSdkLogsEffectsModuleForTesting(
+  m: EffectsLogApi | null | undefined
+): void {
+  effectsOverride = m;
+  effectsLoaded = undefined;
+}
+
+/**
+ * Passes the level to the effects package's native lines (1.6.1+:
+ * `GravixEffects.setLogLevel`, off / error / warn / info; `debug` maps to
+ * `info`). A no-op when the package is missing or older. The SDK never turns
+ * on the package's `perfLog` (measurement builds only).
+ */
+function setEffectsLogLevel(level: GravixLogLevel): void {
+  try {
+    const fx = effectsModule()?.GravixEffects;
+    if (typeof fx?.setLogLevel !== 'function') return;
+    fx.setLogLevel(level === 'debug' ? 'info' : level)?.catch?.(() => {});
+  } catch {
+    // an effects build without the gate
   }
 }
 
@@ -99,6 +169,8 @@ export function gravixSetLogLevel(level: GravixLogLevel): void {
   } catch {
     // ignore
   }
+  setNativeLogLevel(level);
+  setEffectsLogLevel(level);
 }
 
 /** Applies the level for this build unless the app set one. Called when the package loads. */

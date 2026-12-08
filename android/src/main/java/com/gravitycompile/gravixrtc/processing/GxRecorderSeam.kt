@@ -2,10 +2,10 @@
 
 package com.gravitycompile.gravixrtc.processing
 
+import com.gravitycompile.gravixrtc.GxLog
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.os.SystemClock
-import android.util.Log
 import com.gravitycompile.gravixrtc.music.MusicMixerEngine
 import org.webrtc.audio.JavaAudioDeviceModule
 import java.nio.ByteBuffer
@@ -163,7 +163,7 @@ internal object GxRecorderSeam {
       try {
         m.setMicrophoneMute(if (current != null) false else muted)
       } catch (t: Throwable) {
-        Log.w(TAG, "module mute failed: $t")
+        GxLog.w(TAG, "module mute failed: $t")
       }
     }
   }
@@ -210,7 +210,7 @@ internal object GxRecorderSeam {
       if (!wantsClosed()) {
         rec.startRecording()
         if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-          Log.w(TAG, "replacement recorder refused to start: WebRTC's own recorder stays")
+          GxLog.w(TAG, "replacement recorder refused to start: WebRTC's own recorder stays")
           rec.release()
           orig.startRecording()
           return
@@ -227,9 +227,9 @@ internal object GxRecorderSeam {
         // the voice mute moves from the module (zeroes after read, music too) into read()
         if (engineMuted) adm?.setMicrophoneMute(false)
       }
-      Log.i(TAG, "attached: source=${rec.source} rate=${rec.sampleRate} ch=${rec.channelCount} session=${rec.audioSessionId} closed=${wantsClosed()}")
+      GxLog.i(TAG, "attached: source=${rec.source} rate=${rec.sampleRate} ch=${rec.channelCount} session=${rec.audioSessionId} closed=${wantsClosed()}")
     } catch (t: Throwable) {
-      Log.w(TAG, "not attached (WebRTC's recorder stays): $t")
+      GxLog.w(TAG, "not attached (WebRTC's recorder stays): $t")
     }
   }
 
@@ -254,7 +254,7 @@ internal object GxRecorderSeam {
       c.getDeclaredMethod("release").apply { isAccessible = true }.invoke(fx)
       c.getDeclaredMethod("enable", Int::class.javaPrimitiveType).apply { isAccessible = true }.invoke(fx, session)
     } catch (t: Throwable) {
-      Log.w(TAG, "platform AEC / NS not moved to session $session: $t")
+      GxLog.w(TAG, "platform AEC / NS not moved to session $session: $t")
     }
   }
 
@@ -271,14 +271,14 @@ internal object GxRecorderSeam {
     val rec = GxAudioRecord(source, orig.sampleRate, orig.channelConfiguration, orig.audioFormat, bufBytes)
     if (rec.state != AudioRecord.STATE_INITIALIZED) {
       rec.release()
-      Log.w(TAG, "recorder on source $source not initialised")
+      GxLog.w(TAG, "recorder on source $source not initialised")
       null
     } else {
       try { orig.preferredDevice?.let { rec.setPreferredDevice(it) } } catch (_: Throwable) {}
       rec
     }
   } catch (t: Throwable) {
-    Log.w(TAG, "recorder on source $source failed: $t")
+    GxLog.w(TAG, "recorder on source $source failed: $t")
     null
   }
 
@@ -336,8 +336,8 @@ internal object GxRecorderSeam {
           } catch (_: Throwable) {
             false
           }
-          if (!open && !reopenFailed) Log.e(TAG, "recorder reopen FAILED (no microphone): silence is delivered, retrying every $REOPEN_RETRY_MS ms")
-          if (open && reopenFailed) Log.i(TAG, "recorder reopened after a failure")
+          if (!open && !reopenFailed) GxLog.e(TAG, "recorder reopen FAILED (no microphone): silence is delivered, retrying every $REOPEN_RETRY_MS ms")
+          if (open && reopenFailed) GxLog.i(TAG, "recorder reopened after a failure")
           reopenFailed = !open
         }
       }
@@ -379,7 +379,7 @@ internal object GxRecorderSeam {
     if (!wantsClosed()) {
       next.startRecording()
       if (next.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-        Log.w(TAG, "capture source $want refused to start: back to ${rec.source}")
+        GxLog.w(TAG, "capture source $want refused to start: back to ${rec.source}")
         next.release()
         rec.startRecording()
         if (wantSource == want) wantSource = rec.source.takeIf { it != originalSource }
@@ -390,7 +390,7 @@ internal object GxRecorderSeam {
     repointEffects(input, next.audioSessionId)
     current = next
     rec.release()
-    Log.i(TAG, "capture source -> $want in ${SystemClock.elapsedRealtime() - t0} ms (session=${next.audioSessionId})")
+    GxLog.i(TAG, "capture source -> $want in ${SystemClock.elapsedRealtime() - t0} ms (session=${next.audioSessionId})")
     return next
   }
 
@@ -428,7 +428,7 @@ internal object GxRecorderSeam {
   private fun logOnce(what: String, t: Throwable) {
     if (failureLogged) return
     failureLogged = true
-    Log.e(TAG, "$what; the capture goes on", t)
+    GxLog.e(TAG, "$what; the capture goes on", t)
   }
 
   fun state(): Map<String, Any?> = mapOf(

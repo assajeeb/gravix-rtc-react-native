@@ -167,6 +167,7 @@ static OSStatus GxOutputCallback(void *ref, AudioUnitRenderActionFlags *flags, c
 
 static void GxLog(NSString *step, NSString *detail)
 {
+  if (![GxNativeLog allows:GxNativeLog.info]) return;
   NSLog(@"[GravixAudioDevice] step=%@ %@", step, detail ?: @"");
 }
 

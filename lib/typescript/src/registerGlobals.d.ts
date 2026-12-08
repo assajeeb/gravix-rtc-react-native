@@ -90,6 +90,21 @@ export interface RegisterGlobalsOptions {
      * the refresh timer re-measures. A no-op on gravix-rtc 0.11 and older.
      */
     networkInfo?: GravixNetInfoSource;
+    /**
+     * Android: recordable room audio (opt-in, default false). Screen recorders
+     * capture "internal audio" through AudioPlaybackCapture, which never
+     * captures voice-call playback, so by default a screen recording of a room
+     * is silent. true = while no microphone is published, the room plays as
+     * media (USAGE_MEDIA, ALLOW_CAPTURE_BY_ALL, audio mode NORMAL, media
+     * routing: no earpiece, the volume keys move the media volume); while the
+     * local mic is published (muted or not) and from a mic capture on, the
+     * default voice-call profile (MODE_IN_COMMUNICATION, echo cancellation).
+     * The switch runs mid-call on mic publish / unpublish. Run time:
+     * `gravixRecordableAudio.setEnabled(false)` (rollback) / `(true)`. Capture needs Android 10+ and
+     * the app's manifest must not set `allowAudioPlaybackCapture="false"`.
+     * No effect on iOS. See `GravixRecordableAudio`.
+     */
+    recordableAudio?: boolean;
 }
 /** What the gravix-rtc core reads to tell it runs in React Native (`getReactNativeOs`). */
 export type GravixReactNativeGlobal = {

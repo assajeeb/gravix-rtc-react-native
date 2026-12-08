@@ -2,8 +2,8 @@
 
 package com.gravitycompile.gravixrtc.music
 
+import com.gravitycompile.gravixrtc.GxLog
 import android.os.SystemClock
-import android.util.Log
 import com.gravitycompile.gravixrtc.processing.GxRecorderSeam
 import org.webrtc.audio.JavaAudioDeviceModule
 
@@ -44,7 +44,7 @@ internal object MusicMicRelease {
     if (GxRecorderSeam.current == null) return refuse("the capture seam is not attached to the recorder")
     GxRecorderSeam.released = true
     releasedAtMs = SystemClock.elapsedRealtime()
-    Log.i(TAG, "recorder released: the record thread delivers silence + music")
+    GxLog.i(TAG, "recorder released: the record thread delivers silence + music")
     return true
   }
 
@@ -61,32 +61,32 @@ internal object MusicMicRelease {
     GxRecorderSeam.released = false
     if (adm == null) return true
     if (!waitOpen) {
-      Log.i(TAG, "recorder flag restored (released for $heldMs ms, closedByMute=${GxRecorderSeam.closedByMute})")
+      GxLog.i(TAG, "recorder flag restored (released for $heldMs ms, closedByMute=${GxRecorderSeam.closedByMute})")
       return true
     }
     val t0 = SystemClock.elapsedRealtime()
     val deadline = t0 + timeoutMs
     while (SystemClock.elapsedRealtime() < deadline) {
       if (!GxRecorderSeam.threadAlive()) {
-        Log.i(TAG, "recorder restored: no record thread (the next start opens the mic)")
+        GxLog.i(TAG, "recorder restored: no record thread (the next start opens the mic)")
         return true
       }
       if (GxRecorderSeam.closedByMute) {
-        Log.i(TAG, "recorder restored to the mute release (the mic stays closed while muted)")
+        GxLog.i(TAG, "recorder restored to the mute release (the mic stays closed while muted)")
         return true
       }
       if (GxRecorderSeam.recorderOpen()) {
-        Log.i(TAG, "recorder reopened in ${SystemClock.elapsedRealtime() - t0} ms (released for $heldMs ms)")
+        GxLog.i(TAG, "recorder reopened in ${SystemClock.elapsedRealtime() - t0} ms (released for $heldMs ms)")
         return true
       }
       // a fresh failure only: wait at least one retry period of the seam before giving up
       if (GxRecorderSeam.reopenFailed && SystemClock.elapsedRealtime() - t0 > 600) {
-        Log.e(TAG, "recorder reopen FAILED (no microphone; the seam keeps retrying)")
+        GxLog.e(TAG, "recorder reopen FAILED (no microphone; the seam keeps retrying)")
         return false
       }
       SystemClock.sleep(5)
     }
-    Log.e(TAG, "recorder reopen timed out after $timeoutMs ms")
+    GxLog.e(TAG, "recorder reopen timed out after $timeoutMs ms")
     return false
   }
 
@@ -98,7 +98,7 @@ internal object MusicMicRelease {
   fun restoreNow(adm: JavaAudioDeviceModule?, why: String, orphanOnly: Boolean = false) {
     if (orphanOnly || !released) return
     GxRecorderSeam.released = false
-    Log.w(TAG, "recorder release cleared by the safety net ($why)")
+    GxLog.w(TAG, "recorder release cleared by the safety net ($why)")
   }
 
   fun state(adm: JavaAudioDeviceModule?): Map<String, Any?> = mapOf(
@@ -111,7 +111,7 @@ internal object MusicMicRelease {
   )
 
   private fun refuse(why: String): Boolean {
-    Log.w(TAG, "recorder release refused: $why")
+    GxLog.w(TAG, "recorder release refused: $why")
     return false
   }
 }

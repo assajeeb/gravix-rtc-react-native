@@ -1,11 +1,11 @@
 package com.gravitycompile.gravixrtc.music
 
+import com.gravitycompile.gravixrtc.GxLog
 import android.content.Context
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 
 /**
  * Reports a phone call (cellular or another app's call) while room music plays,
@@ -45,7 +45,7 @@ class MusicInterruptionWatcher(
                 modeListener = l
                 return
             } catch (e: Throwable) {
-                Log.w(TAG, "mode listener unavailable, polling: $e")
+                GxLog.w(TAG, "mode listener unavailable, polling: $e")
             }
         }
         main.postDelayed(poll, 500)

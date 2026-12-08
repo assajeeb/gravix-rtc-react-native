@@ -5,6 +5,7 @@
 import { Platform } from 'react-native';
 import { nativeModule } from '../native/module';
 import { setDefaultRemoteVolume } from './remoteVolume';
+import { gravixRecordableAudio } from './recordableAudio';
 
 /** Android playback/routing configuration; see {@link AndroidAudioTypePresets}. */
 export type AndroidAudioTypeOptions = {
@@ -133,6 +134,8 @@ export type AudioOutputId = AndroidAudioOutput | 'default' | 'force_speaker';
 export default class AudioSession {
   static configureAudio = async (config: AudioConfiguration): Promise<void> => {
     await nativeModule().configureAudio(config as object);
+    // recordable room audio on: its profile stays over the app's audio type
+    if (config.android?.audioTypeOptions) await gravixRecordableAudio.reapply();
   };
 
   static startAudioSession = async (): Promise<void> => {

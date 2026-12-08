@@ -2,7 +2,7 @@
 
 package com.gravitycompile.gravixrtc.processing
 
-import android.util.Log
+import com.gravitycompile.gravixrtc.GxLog
 import org.webrtc.audio.JavaAudioDeviceModule.AudioRecordErrorCallback
 import org.webrtc.audio.JavaAudioDeviceModule.AudioRecordStartErrorCode
 
@@ -39,19 +39,19 @@ internal object GxRecordStartGuard {
     private val previous: AudioRecordErrorCallback?,
   ) : AudioRecordErrorCallback {
     override fun onWebRtcAudioRecordStartError(code: AudioRecordStartErrorCode?, message: String?) {
-      Log.w(TAG, "microphone start refused ($code): $message; the next start retries")
+      GxLog.w(TAG, "microphone start refused ($code): $message; the next start retries")
       report("start", code?.name, message)
       chain { it.onWebRtcAudioRecordStartError(code, message) }
     }
 
     override fun onWebRtcAudioRecordInitError(message: String?) {
-      Log.w(TAG, "microphone init failed: $message")
+      GxLog.w(TAG, "microphone init failed: $message")
       report("init", null, message)
       chain { it.onWebRtcAudioRecordInitError(message) }
     }
 
     override fun onWebRtcAudioRecordError(message: String?) {
-      Log.w(TAG, "microphone error: $message")
+      GxLog.w(TAG, "microphone error: $message")
       report("runtime", null, message)
       chain { it.onWebRtcAudioRecordError(message) }
     }
@@ -60,7 +60,7 @@ internal object GxRecordStartGuard {
       try {
         eventSink?.invoke(mapOf("kind" to kind, "code" to code, "message" to message))
       } catch (t: Throwable) {
-        Log.w(TAG, "microphone failure event not sent: $t")
+        GxLog.w(TAG, "microphone failure event not sent: $t")
       }
     }
 
@@ -69,7 +69,7 @@ internal object GxRecordStartGuard {
       try {
         call(next)
       } catch (t: Throwable) {
-        Log.w(TAG, "previous error callback failed: $t")
+        GxLog.w(TAG, "previous error callback failed: $t")
       }
     }
   }

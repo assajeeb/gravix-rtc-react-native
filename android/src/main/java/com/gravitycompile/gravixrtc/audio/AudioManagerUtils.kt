@@ -4,9 +4,9 @@
 
 package com.gravitycompile.gravixrtc.audio
 
+import com.gravitycompile.gravixrtc.GxLog
 import android.media.AudioAttributes
 import android.media.AudioManager
-import android.util.Log
 
 
 object AudioManagerUtils {
@@ -24,7 +24,7 @@ object AudioManagerUtils {
             "inCall" -> audioMode = AudioManager.MODE_IN_CALL
             "inCommunication" -> audioMode = AudioManager.MODE_IN_COMMUNICATION
             "ringtone" -> audioMode = AudioManager.MODE_RINGTONE
-            else -> Log.w(TAG, "Unknown audio mode: $audioModeString")
+            else -> GxLog.w(TAG, "Unknown audio mode: $audioModeString")
         }
 
         return audioMode
@@ -41,7 +41,7 @@ object AudioManagerUtils {
             "gainTransient" -> focusMode = AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
             "gainTransientExclusive" -> focusMode = AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE
             "gainTransientMayDuck" -> focusMode = AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
-            else -> Log.w(TAG, "Unknown audio focus mode: $focusModeString")
+            else -> GxLog.w(TAG, "Unknown audio focus mode: $focusModeString")
         }
 
         return focusMode
@@ -67,7 +67,7 @@ object AudioManagerUtils {
             "voiceCommunication" -> AudioAttributes.USAGE_VOICE_COMMUNICATION
             "voiceCommunicationSignalling" -> AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING
             else -> {
-                Log.w(TAG, "Unknown audio attributes usage type: $usageTypeString")
+                GxLog.w(TAG, "Unknown audio attributes usage type: $usageTypeString")
                 null
             }
         }
@@ -87,7 +87,7 @@ object AudioManagerUtils {
             "speech" -> AudioAttributes.CONTENT_TYPE_SPEECH
             "unknown" -> AudioAttributes.CONTENT_TYPE_UNKNOWN
             else -> {
-                Log.w(TAG, "Unknown audio attributes content type: $contentTypeString")
+                GxLog.w(TAG, "Unknown audio attributes content type: $contentTypeString")
                 null
             }
         }
@@ -110,7 +110,7 @@ object AudioManagerUtils {
             "system" -> AudioManager.STREAM_SYSTEM
             "voiceCall" -> AudioManager.STREAM_VOICE_CALL
             else -> {
-                Log.w(TAG, "Unknown audio stream type: $streamTypeString")
+                GxLog.w(TAG, "Unknown audio stream type: $streamTypeString")
                 null
             }
         }

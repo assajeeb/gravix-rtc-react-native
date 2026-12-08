@@ -44,27 +44,32 @@ static id GxWebRTCModuleOptions(void)
   // WebRTC's built-in audio device and the features report unavailable.
   id enabled = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"GravixAudioDevice"];
   if (![enabled respondsToSelector:@selector(boolValue)] || ![enabled boolValue]) {
-    NSLog(@"[GravixAudio] step=install installed=0 reason=not_enabled (Info.plist GravixAudioDevice is not YES: "
+    if ([GxNativeLog allows:GxNativeLog.info]) NSLog(@"[GravixAudio] step=install installed=0 reason=not_enabled (Info.plist GravixAudioDevice is not YES: "
           @"WebRTC's built-in audio device, no voice effects / noise suppression / room music; the Gravix "
           @"device is opt-in beta)");
     return NO;
   }
   id options = GxWebRTCModuleOptions();
   if (options == nil) {
-    NSLog(@"[GravixAudio] step=install installed=0 reason=no_webrtc_module_options (react-native-webrtc not linked)");
+    if ([GxNativeLog allows:GxNativeLog.warn]) NSLog(@"[GravixAudio] step=install installed=0 reason=no_webrtc_module_options (react-native-webrtc not linked)");
     return NO;
   }
   GxAudioDevice *device = [GxAudioDevice shared];
   id current = [options valueForKey:@"audioDevice"];
   if (current != nil && current != device) {
-    NSLog(@"[GravixAudio] step=install installed=0 reason=app_audio_device class=%@", NSStringFromClass([current class]));
+    if ([GxNativeLog allows:GxNativeLog.warn]) NSLog(@"[GravixAudio] step=install installed=0 reason=app_audio_device class=%@", NSStringFromClass([current class]));
     return NO;
   }
   [GxIosAudio prepare];
   [options setValue:device forKey:@"audioDevice"];
   [GxIosAudio markInstalledWithSlot:@"audio_device"];
-  NSLog(@"[GravixAudio] step=install installed=1 slot=WebRTCModuleOptions.audioDevice device=GxAudioDevice");
+  if ([GxNativeLog allows:GxNativeLog.info]) NSLog(@"[GravixAudio] step=install installed=1 slot=WebRTCModuleOptions.audioDevice device=GxAudioDevice");
   return YES;
+}
+
++ (void)setNativeLogLevel:(NSString *)level
+{
+  [GxNativeLog setLevelName:level];
 }
 
 @end

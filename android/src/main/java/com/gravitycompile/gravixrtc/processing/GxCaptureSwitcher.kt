@@ -2,6 +2,7 @@
 
 package com.gravitycompile.gravixrtc.processing
 
+import com.gravitycompile.gravixrtc.GxLog
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
@@ -9,7 +10,6 @@ import android.media.audiofx.AudioEffect
 import android.media.audiofx.NoiseSuppressor
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import org.webrtc.audio.JavaAudioDeviceModule
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.RejectedExecutionException
@@ -92,7 +92,7 @@ internal class GxCaptureSwitcher(
     // set here, applied on the module thread (idempotent: a later call, or
     // the next other-app action, re-applies it if the executor was not up)
     singerSource = source
-    Log.i(TAG, "singer capture source -> ${source ?: "off"}")
+    GxLog.i(TAG, "singer capture source -> ${source ?: "off"}")
     run { applyOnWorker(action, attempt = 0) }
   }
 
@@ -109,7 +109,7 @@ internal class GxCaptureSwitcher(
         try {
           block()
         } catch (t: Throwable) {
-          Log.w(TAG, "capture action failed", t)
+          GxLog.w(TAG, "capture action failed", t)
         }
       }
     } catch (_: RejectedExecutionException) {
@@ -120,7 +120,7 @@ internal class GxCaptureSwitcher(
   private fun applyOnWorker(next: OtherAppAudioPolicy.Action, attempt: Int) {
     val prev = action
     action = next
-    Log.i(TAG, "capture action $prev -> $next")
+    GxLog.i(TAG, "capture action $prev -> $next")
     val singer = singerSource
     val wantSource = singer == null && next == OtherAppAudioPolicy.Action.VOICE_COMMUNICATION
     val wantEffects = singer == null && (next == OtherAppAudioPolicy.Action.PLATFORM_EFFECTS || wantSource)
@@ -134,7 +134,7 @@ internal class GxCaptureSwitcher(
       // null = WebRTC's own source; the record thread swaps the recorder between two reads
       if (wantEffects) releaseEffects()
       GxRecorderSeam.requestSource(target)
-      Log.i(TAG, "capture source -> ${target ?: "original (${GxRecorderSeam.originalSource()})"}")
+      GxLog.i(TAG, "capture source -> ${target ?: "original (${GxRecorderSeam.originalSource()})"}")
     }
     if (wantEffects && !attachEffects(input) && attempt < 5) {
       // the recorder is not open yet (an unmute just started it): try again
@@ -162,14 +162,14 @@ internal class GxCaptureSwitcher(
     effectsSession = session
     aec = if (AcousticEchoCanceler.isAvailable()) create { AcousticEchoCanceler.create(session) } else null
     ns = if (NoiseSuppressor.isAvailable()) create { NoiseSuppressor.create(session) } else null
-    Log.i(TAG, "platform effects on session $session: aec=${describe(aec)} ns=${describe(ns)}")
+    GxLog.i(TAG, "platform effects on session $session: aec=${describe(aec)} ns=${describe(ns)}")
     return true
   }
 
   private fun <T : AudioEffect> create(make: () -> T?): T? = try {
     make()?.also { it.enabled = true }
   } catch (t: Throwable) {
-    Log.w(TAG, "platform effect unavailable: $t")
+    GxLog.w(TAG, "platform effect unavailable: $t")
     null
   }
 
@@ -186,7 +186,7 @@ internal class GxCaptureSwitcher(
     try { ns?.release() } catch (_: Throwable) {}
     aec = null
     ns = null
-    Log.i(TAG, "platform effects released (session $effectsSession)")
+    GxLog.i(TAG, "platform effects released (session $effectsSession)")
     effectsSession = 0
   }
 

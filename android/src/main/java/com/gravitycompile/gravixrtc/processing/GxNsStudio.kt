@@ -1,9 +1,9 @@
 package com.gravitycompile.gravixrtc.processing
 
+import com.gravitycompile.gravixrtc.GxLog
 import android.content.Context
 import android.net.ConnectivityManager
 import android.os.Build
-import android.util.Log
 import java.io.File
 import java.io.FileInputStream
 import java.net.HttpURLConnection
@@ -131,7 +131,7 @@ internal object GxNsStudio {
     val buf = try {
       readAll(ctx, m)
     } catch (t: Throwable) {
-      Log.w(TAG, "[GravixNS] dfn3 model ${m.id} unreadable: $t")
+      GxLog.w(TAG, "[GravixNS] dfn3 model ${m.id} unreadable: $t")
       null
     } ?: return null
     val ptr = nativeCreate(buf, m.latency)
@@ -321,7 +321,7 @@ internal object GxNsPack {
       }
       if (!part.renameTo(dst)) return "rename_failed"
       verified = dst
-      Log.i(TAG, "[GravixNS] pack src=cdn sha=ok bytes=${dst.length()} ms=${(System.nanoTime() - t0) / 1_000_000}")
+      GxLog.i(TAG, "[GravixNS] pack src=cdn sha=ok bytes=${dst.length()} ms=${(System.nanoTime() - t0) / 1_000_000}")
       "downloaded"
     } catch (t: Throwable) {
       part.delete()

@@ -18,7 +18,7 @@
 #define GX_ALLOW_BLUETOOTH_HFP AVAudioSessionCategoryOptionAllowBluetooth
 #endif
 
-static NSString *const kGravixNativeVersion = @"0.6.1";
+static NSString *const kGravixNativeVersion = @"0.7.0";
 
 /// Keep in sync with NATIVE_FEATURES in src/unsupported.ts and the Android module.
 static NSArray<NSString *> *GravixNativeFeatures(void)
@@ -279,6 +279,32 @@ RCT_EXPORT_METHOD(regionStoreSet:(NSString *)key
 {
   [[NSUserDefaults standardUserDefaults] setObject:value ?: @"" forKey:GravixRegionStoreKey(key)];
   resolve(nil);
+}
+
+// Device facts for the per-device video tier (src/features/videoQuality.ts).
+// thermalStatus = NSProcessInfoThermalState: 0 nominal, 1 fair, 2 serious, 3 critical.
+RCT_EXPORT_METHOD(getDeviceInfo:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject)
+{
+  NSProcessInfo *info = [NSProcessInfo processInfo];
+  resolve(@{
+    @"platform" : @"ios",
+    @"totalRamMb" : @((double)info.physicalMemory / (1024.0 * 1024.0)),
+    @"isLowRamDevice" : @NO,
+    @"cpuCores" : @(info.processorCount),
+    @"socManufacturer" : @"apple",
+    @"socModel" : @"",
+    @"hardware" : @"",
+    @"sdkInt" : @0,
+    @"hwAvcMax720p30" : @YES,
+    @"thermalStatus" : @((NSInteger)info.thermalState),
+  });
+}
+
+RCT_EXPORT_METHOD(setNativeLogLevel:(NSString *)level)
+{
+  // The SDK log level for this package's NSLog lines (0.6.3); starts at off.
+  [GxAudioSetup setNativeLogLevel:level];
 }
 
 RCT_EXPORT_METHOD(setWebRTCAudioConfiguration:(NSDictionary *)configuration)

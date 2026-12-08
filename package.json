@@ -1,6 +1,6 @@
 {
   "name": "gravix-rtc-react-native",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "React Native SDK for Gravix Cloud real-time voice, video and live rooms (Android and iOS).",
   "main": "./lib/module/index.js",
   "types": "./lib/typescript/src/index.d.ts",
@@ -103,8 +103,8 @@
     "gravix-rtc": ">=0.10.0 <0.13.0",
     "react": ">=19.0.0",
     "react-native": ">=0.79.0",
-    "react-native-gravix-effects": "^1.4.3",
-    "react-native-gravix-effects-webrtc": "^1.4.3",
+    "react-native-gravix-effects": "^1.6.2",
+    "react-native-gravix-effects-webrtc": "^1.6.2",
     "react-native-webrtc": "^155.0.0"
   },
   "workspaces": [

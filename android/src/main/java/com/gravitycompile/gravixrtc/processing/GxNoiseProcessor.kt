@@ -1,5 +1,6 @@
 package com.gravitycompile.gravixrtc.processing
 
+import com.gravitycompile.gravixrtc.GxLog
 import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -11,7 +12,6 @@ import android.os.HandlerThread
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
-import android.util.Log
 import java.io.File
 import java.nio.ByteBuffer
 
@@ -290,7 +290,7 @@ internal object GxNoiseProcessor : GravixCaptureProcessing.Processor {
       log("install", decided, "where=$where seam=${GxRecorderSeam.everAttached}")
       true
     } catch (t: Throwable) {
-      Log.w(TAG, "[GravixNS] install failed where=$where: $t")
+      GxLog.w(TAG, "[GravixNS] install failed where=$where: $t")
       false
     }
   }
@@ -627,7 +627,7 @@ internal object GxNoiseProcessor : GravixCaptureProcessing.Processor {
       if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(r, filter, Context.RECEIVER_NOT_EXPORTED)
       else ctx.registerReceiver(r, filter)
     } catch (t: Throwable) {
-      Log.w(TAG, "[GravixNS] battery saver watch failed: $t")
+      GxLog.w(TAG, "[GravixNS] battery saver watch failed: $t")
     }
     if (Build.VERSION.SDK_INT >= 29) {
       try {
@@ -641,7 +641,7 @@ internal object GxNoiseProcessor : GravixCaptureProcessing.Processor {
           }
         }
       } catch (t: Throwable) {
-        Log.w(TAG, "[GravixNS] thermal watch failed: $t")
+        GxLog.w(TAG, "[GravixNS] thermal watch failed: $t")
       }
     }
   }
@@ -658,7 +658,7 @@ internal object GxNoiseProcessor : GravixCaptureProcessing.Processor {
         try {
           onTick()
         } catch (e: Throwable) {
-          Log.w(TAG, "[GravixNS] ticker: $e")
+          GxLog.w(TAG, "[GravixNS] ticker: $e")
         }
         h.postDelayed(this, 1000)
       }
@@ -775,7 +775,7 @@ internal object GxNoiseProcessor : GravixCaptureProcessing.Processor {
 
   private fun log(step: String, eng: Int, detail: String?, t0: Long? = null) {
     val elapsed = t0?.let { SystemClock.elapsedRealtime() - it }
-    Log.i(TAG, gxNsLine(step, GxNsNative.engineName(eng), route, procRate, elapsed, detail))
+    GxLog.i(TAG, gxNsLine(step, GxNsNative.engineName(eng), route, procRate, elapsed, detail))
   }
 
   private fun emit(step: String, extra: Map<String, Any?>) {

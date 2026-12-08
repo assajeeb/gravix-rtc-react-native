@@ -55,7 +55,7 @@ final class GxVoiceFx {
             }
             if gxns_flag_get(self.watchdogHit) != 0 {
                 gxns_flag_set(self.watchdogHit, 0)
-                NSLog("[GravixFX] watchdog budget_us=\(self.watchdogUs) consecutive=\(self.watchdogConsecutive): effect off")
+                GxNativeLog.log(GxNativeLog.warn, "[GravixFX] watchdog budget_us=\(self.watchdogUs) consecutive=\(self.watchdogConsecutive): effect off")
                 self.emit("watchdog")
             }
         }
@@ -108,7 +108,7 @@ final class GxVoiceFx {
             self.musicActive = on
             guard let fx = self.fx else { return }
             gx_fx_set_bypass(fx, on ? 1 : 0)
-            NSLog("[GravixFX] step=music bypass=\(on)")
+            GxNativeLog.log(GxNativeLog.info, "[GravixFX] step=music bypass=\(on)")
             self.emit("music")
         }
     }
@@ -125,7 +125,7 @@ final class GxVoiceFx {
         }
         let rc = gx_fx_set_preset(fx, Int32(preset))
         gxns_flag_set(used, 1)
-        NSLog("[GravixFX] step=configure effect=\(name) rc=\(rc) music=\(musicActive)")
+        GxNativeLog.log(GxNativeLog.info, "[GravixFX] step=configure effect=\(name) rc=\(rc) music=\(musicActive)")
         var m = stateMap()
         m["ok"] = rc == 0
         m["installed"] = true
@@ -152,7 +152,7 @@ final class GxVoiceFx {
         guard let preset = presets.firstIndex(of: name) else { return ["ok": false, "reason": "unknown_effect"] }
         var b = gx_fx_bench()
         let rc = gx_fx_benchmark(Int32(preset), Int32(rate), Int32(seconds), &b)
-        NSLog("[GravixFX] step=benchmark effect=\(name) rate=\(rate) p50=\(b.p50_us) p95=\(b.p95_us) max=\(b.max_us) rc=\(rc)")
+        GxNativeLog.log(GxNativeLog.info, "[GravixFX] step=benchmark effect=\(name) rate=\(rate) p50=\(b.p50_us) p95=\(b.p95_us) max=\(b.max_us) rc=\(rc)")
         return ["ok": rc == 0, "effect": name, "rate": rate, "blocks": b.blocks, "p50Us": b.p50_us,
                 "p95Us": b.p95_us, "maxUs": b.max_us, "latencyMs": b.latency_ms]
     }

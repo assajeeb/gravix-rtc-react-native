@@ -44,6 +44,11 @@ export {
   type AudioEngineConfigurationState,
   type IOSAudioSessionPolicy,
 } from './audio/AudioManager';
+export {
+  GravixRecordableAudio,
+  gravixRecordableAudio,
+  type GravixPlayoutProfile,
+} from './audio/recordableAudio';
 export { VideoView, type VideoViewProps } from './components/VideoView';
 export {
   GravixPingChip,
@@ -175,6 +180,17 @@ export {
   type GravixVideoEffect,
   type GravixVideoEffectTarget,
 } from './features/beauty';
+export {
+  getGravixDeviceInfo,
+  getGravixDeviceTier,
+  getGravixVideoProfile,
+  gravixTierFor,
+  gravixVideoProfileFor,
+  type GravixDeviceInfo,
+  type GravixDeviceTier,
+  type GravixVideoProfile,
+  type GravixVideoProfileOptions,
+} from './features/videoQuality';
 export { GRAVIX_RTC_RN_VERSION } from './version';
 export {
   gravixEffectCameraOpen,

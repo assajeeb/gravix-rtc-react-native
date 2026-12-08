@@ -10,14 +10,20 @@ import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import com.gravitycompile.gravixrtc.GxLog;
 import com.gravitycompile.gravixrtc.processing.AudioRoutePolicy;
 
 import com.twilio.audioswitch.AudioDevice;
+import com.twilio.audioswitch.AudioDeviceManager;
+import com.twilio.audioswitch.AudioFocusRequestWrapper;
 import com.twilio.audioswitch.AudioSwitch;
+import com.twilio.audioswitch.android.BuildWrapper;
+import com.twilio.audioswitch.android.ProductionLogger;
 import com.twilio.audioswitch.scanners.AudioDeviceScanner;
 import com.twilio.audioswitch.scanners.Scanner;
 
@@ -25,6 +31,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import kotlin.Unit;
 import kotlin.jvm.functions.Function2;
@@ -49,8 +58,88 @@ public class AudioSwitchManager {
     @NonNull
     public List<Class<? extends AudioDevice>> preferredDeviceList;
 
-    // AudioSwitch is not threadsafe, so all calls should be done on the main thread.
-    private final Handler handler = new Handler(Looper.getMainLooper());
+    /**
+     * 0.7.0 (join speed). true (default): AudioSwitch (audio focus, MODE_IN_COMMUNICATION,
+     * speaker / SCO route, device scanner) runs on one "gravix-audio-session" thread instead of
+     * the main thread. Field run 2026-12-08 (QudaLive viewer join): IAudioService binder calls
+     * of AudioSwitch.activate() held the main thread 478 ms ("Skipped 38 frames") right as the
+     * room screen opened, and React Native's JS timers (Choreographer, main thread) stalled with
+     * it, including the core's 20 ms negotiate debounce. false = the 0.6.x behaviour (all on the
+     * main thread): the one-flag rollback. Read once per manager: set it before React Native
+     * creates the GravixRtc module (Application.onCreate, next to GravixRtc.setup).
+     */
+    public static volatile boolean useAudioThread = true;
+
+    private static HandlerThread sharedAudioThread;
+
+    /** One thread for every manager (a React Native reload builds a new manager). */
+    private static synchronized Looper audioSessionLooper() {
+        if (sharedAudioThread == null) {
+            sharedAudioThread = new HandlerThread("gravix-audio-session");
+            sharedAudioThread.start();
+        }
+        return sharedAudioThread.getLooper();
+    }
+
+    private final boolean onAudioThread = useAudioThread;
+
+    // AudioSwitch is not threadsafe, so all calls are made on this handler's thread (the audio
+    // session thread, or the main thread when useAudioThread is false).
+    private final Handler handler =
+            new Handler(onAudioThread ? audioSessionLooper() : Looper.getMainLooper());
+
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    /** Mode switches asked for from another thread, run on the handler's thread in order. */
+    private final ConcurrentLinkedQueue<Runnable> pendingSync = new ConcurrentLinkedQueue<>();
+
+    /** Longest a caller waits for a mode switch on the audio session thread. */
+    private static final long SYNC_WAIT_MS = 3000;
+
+    /**
+     * Handler thread: runs the queued mode switches. Also first thing in start / stop, whose
+     * removeCallbacksAndMessages may have dropped the posted drain.
+     */
+    private void drainPendingSync() {
+        Runnable r;
+        while ((r = pendingSync.poll()) != null) r.run();
+    }
+
+    /**
+     * Audio focus changes reach the app's listener on the main thread, as in 0.6.x (the focus
+     * request is made on the audio session thread now).
+     */
+    private final AudioManager.OnAudioFocusChangeListener focusRelay = change -> {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            audioFocusChangeListener.onAudioFocusChange(change);
+        } else {
+            mainHandler.post(() -> audioFocusChangeListener.onAudioFocusChange(change));
+        }
+    };
+
+    /**
+     * The AudioSwitch of a session. On the audio session thread its device scanner reports on
+     * that thread too (the 4-argument constructor pins the scanner to the main looper, which
+     * would race with the calls made here); with the rollback, the 0.6.x constructor.
+     */
+    private AudioSwitch newAudioSwitch() {
+        if (!onAudioThread) {
+            return new AudioSwitch(context, loggingEnabled, audioFocusChangeListener, preferredDeviceList);
+        }
+        // what AudioSwitch(context, loggingEnabled, listener, list) builds, with our handler
+        ProductionLogger logger = new ProductionLogger(loggingEnabled);
+        AudioDeviceManager deviceManager = new AudioDeviceManager(
+                context, logger, audioManager, new BuildWrapper(), new AudioFocusRequestWrapper(), focusRelay);
+        return new AudioSwitch(
+                context,
+                focusRelay,
+                logger,
+                preferredDeviceList,
+                audioManager,
+                deviceManager,
+                handler,
+                new AudioDeviceScanner(audioManager, handler));
+    }
 
     /**
      * 0.6.1: keeps a wired headset selected when the phone replaces its
@@ -130,7 +219,7 @@ public class AudioSwitchManager {
     }
 
     @Nullable
-    private AudioSwitch audioSwitch;
+    private volatile AudioSwitch audioSwitch; // written on the handler thread, read anywhere
 
     /**
      * When true, AudioSwitchHandler will request audio focus on start and abandon on stop.
@@ -210,39 +299,200 @@ public class AudioSwitchManager {
         preferredDeviceList.add(AudioDevice.Earpiece.class);
     }
 
+    /** Recordable room audio: the SDK set the audio mode itself (no AudioSwitch session). */
+    private boolean ownsMode = false;
+    private int modeBeforeOwn = AudioManager.MODE_NORMAL;
+
+    /** The device's audio mode now (AudioManager.getMode()). */
+    public int currentAudioMode() {
+        return audioManager.getMode();
+    }
+
+    /** Gives back a mode the SDK set (before AudioSwitch takes over, or on stop). Handler thread. */
+    private void releaseOwnedMode() {
+        if (!ownsMode) return;
+        ownsMode = false;
+        releaseOwnedRoute();
+        if (audioManager.getMode() == AudioManager.MODE_IN_COMMUNICATION) {
+            audioManager.setMode(modeBeforeOwn);
+        }
+    }
+
+    // ---- route while the SDK owns the call mode (no AudioSwitch session) ----
+    // In MODE_IN_COMMUNICATION with no route chosen the phone plays on the earpiece (phone run
+    // 2026-12-08); a live-room host hears the room from the speaker, a headset or Bluetooth.
+
+    private boolean ownsRoute = false;
+    private boolean speakerBeforeOwn = false;
+    private boolean scoStarted = false;
+
+    private final AudioDeviceCallback ownedRouteWatch = new AudioDeviceCallback() {
+        @Override
+        public void onAudioDevicesAdded(AudioDeviceInfo[] added) {
+            handler.post(() -> { if (ownsMode && audioSwitch == null) applyOwnedRoute(); });
+        }
+
+        @Override
+        public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) {
+            handler.post(() -> { if (ownsMode && audioSwitch == null) applyOwnedRoute(); });
+        }
+    };
+
+    /** Handler thread, while the SDK owns MODE_IN_COMMUNICATION. */
+    private void applyOwnedRoute() {
+        try {
+            if (!ownsRoute) {
+                speakerBeforeOwn = audioManager.isSpeakerphoneOn();
+                audioManager.registerAudioDeviceCallback(ownedRouteWatch, handler);
+                ownsRoute = true;
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                List<AudioDeviceInfo> devices = audioManager.getAvailableCommunicationDevices();
+                int[] types = new int[devices.size()];
+                for (int i = 0; i < types.length; i++) types[i] = devices.get(i).getType();
+                int pick = GxPlayoutProfile.Companion.pickCommunicationDevice(types);
+                if (pick >= 0) audioManager.setCommunicationDevice(devices.get(pick));
+            } else {
+                AudioDeviceInfo[] outs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+                int[] types = new int[outs.length];
+                for (int i = 0; i < outs.length; i++) types[i] = outs[i].getType();
+                LegacyRoute route = GxPlayoutProfile.Companion.legacyRoute(types);
+                audioManager.setSpeakerphoneOn(route.getSpeakerOn());
+                if (route.getStartSco() && !scoStarted) {
+                    audioManager.startBluetoothSco();
+                    audioManager.setBluetoothScoOn(true);
+                    scoStarted = true;
+                } else if (!route.getStartSco() && scoStarted) {
+                    stopSco();
+                }
+            }
+        } catch (Throwable ignored) {
+            // routing stays as the system picks it
+        }
+    }
+
+    private void stopSco() {
+        scoStarted = false;
+        try {
+            audioManager.setBluetoothScoOn(false);
+            audioManager.stopBluetoothSco();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Handler thread: undoes [applyOwnedRoute] (mic left, rooms left, AudioSwitch takes over). */
+    private void releaseOwnedRoute() {
+        if (!ownsRoute) return;
+        ownsRoute = false;
+        try {
+            audioManager.unregisterAudioDeviceCallback(ownedRouteWatch);
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                audioManager.clearCommunicationDevice();
+            } else {
+                if (scoStarted) stopSco();
+                audioManager.setSpeakerphoneOn(speakerBeforeOwn);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static final String TAG = "GravixAudio";
+
+    /** Session log line (GxLog, SDK log level): thread, audio thread flag, selected device. */
+    private void logSession(String what) {
+        if (!GxLog.INSTANCE.allows(GxLog.INFO)) return;
+        AudioSwitch sw = audioSwitch;
+        AudioDevice d = sw != null ? sw.getSelectedAudioDevice() : null;
+        GxLog.INSTANCE.i(TAG, what + " thread=" + Thread.currentThread().getName()
+                + " useAudioThread=" + onAudioThread
+                + " selected=" + (d != null ? d.getClass().getSimpleName() : "none")
+                + " mode=" + audioManager.getMode(), null);
+    }
+
+    /** Device list / selection changes: logged, then the app's listener. */
+    private final Function2<List<? extends AudioDevice>, AudioDevice, Unit> loggingDeviceListener =
+            (devices, selected) -> {
+                if (GxLog.INSTANCE.allows(GxLog.INFO)) {
+                    StringBuilder names = new StringBuilder();
+                    for (AudioDevice d : devices) {
+                        if (names.length() > 0) names.append(',');
+                        names.append(d.getClass().getSimpleName());
+                    }
+                    GxLog.INSTANCE.i(TAG, "devices [" + names + "] selected="
+                            + (selected != null ? selected.getClass().getSimpleName() : "none")
+                            + " thread=" + Thread.currentThread().getName(), null);
+                }
+                return audioDeviceChangeListener.invoke(devices, selected);
+            };
+
+    /** Handler thread: builds, starts and activates a session (none running). */
+    private void startNow() {
+        // AudioSwitch saves the current mode to restore on stop: not ours
+        releaseOwnedMode();
+        audioSwitch = newAudioSwitch();
+        audioSwitch.setManageAudioFocus(manageAudioFocus);
+        audioSwitch.setFocusMode(focusMode);
+        audioSwitch.setAudioMode(audioMode);
+        audioSwitch.setAudioStreamType(audioStreamType);
+        audioSwitch.setAudioAttributeContentType(audioAttributeContentType);
+        audioSwitch.setAudioAttributeUsageType(audioAttributeUsageType);
+        audioSwitch.setForceHandleAudioRouting(forceHandleAudioRouting);
+        audioSwitch.start(loggingDeviceListener);
+        logSession("start");
+        guardWiredDisconnect(audioSwitch);
+        audioSwitch.activate();
+        logSession("activate");
+        audioManager.registerAudioDeviceCallback(wiredRecheck, handler);
+    }
+
+    /** Handler thread: stops the running session, if any. */
+    private void stopNow() {
+        releaseOwnedMode();
+        audioManager.unregisterAudioDeviceCallback(wiredRecheck);
+        logSession("stop");
+        if (audioSwitch != null) {
+            audioSwitch.stop();
+        }
+        audioSwitch = null;
+    }
+
     public void start() {
+        if (onAudioThread) {
+            // 0.7.0: decided on the audio session thread, in call order with stop(): a start
+            // right after a stop is no longer skipped while the stop is still queued
+            handler.removeCallbacksAndMessages(null);
+            pendingSync.add(() -> {
+                if (audioSwitch != null) {
+                    logSession("start skipped (session running)");
+                    return;
+                }
+                startNow();
+            });
+            handler.postAtFrontOfQueue(this::drainPendingSync);
+            return;
+        }
+        // main-looper path (rollback): unchanged
         if (audioSwitch == null) {
             handler.removeCallbacksAndMessages(null);
             handler.postAtFrontOfQueue(() -> {
-                audioSwitch = new AudioSwitch(
-                        context,
-                        loggingEnabled,
-                        audioFocusChangeListener,
-                        preferredDeviceList
-                );
-                audioSwitch.setManageAudioFocus(manageAudioFocus);
-                audioSwitch.setFocusMode(focusMode);
-                audioSwitch.setAudioMode(audioMode);
-                audioSwitch.setAudioStreamType(audioStreamType);
-                audioSwitch.setAudioAttributeContentType(audioAttributeContentType);
-                audioSwitch.setAudioAttributeUsageType(audioAttributeUsageType);
-                audioSwitch.setForceHandleAudioRouting(forceHandleAudioRouting);
-                audioSwitch.start(audioDeviceChangeListener);
-                guardWiredDisconnect(audioSwitch);
-                audioSwitch.activate();
-                audioManager.registerAudioDeviceCallback(wiredRecheck, handler);
+                drainPendingSync();
+                startNow();
             });
+        } else {
+            logSession("start skipped (session running)");
         }
     }
 
     public void stop() {
         handler.removeCallbacksAndMessages(null);
+        if (onAudioThread) {
+            pendingSync.add(this::stopNow);
+            handler.postAtFrontOfQueue(this::drainPendingSync);
+            return;
+        }
         handler.postAtFrontOfQueue(() -> {
-            audioManager.unregisterAudioDeviceCallback(wiredRecheck);
-            if (audioSwitch != null) {
-                audioSwitch.stop();
-            }
-            audioSwitch = null;
+            drainPendingSync();
+            stopNow();
         });
     }
 
@@ -344,6 +594,82 @@ public class AudioSwitchManager {
         if (audioSwitch != null) {
             Objects.requireNonNull(audioSwitch).setAudioAttributeContentType(this.audioAttributeContentType);
         }
+    }
+
+    /**
+     * Recordable room audio (0.6.3): moves the session to another audio mode / focus usage /
+     * content / stream type NOW. Called on the main thread (GravixRtcModule). While started,
+     * the switch is re-activated (deactivate + activate) so the new mode, focus request and
+     * route apply at once; AudioSwitch's setters only store them for the next activate. In
+     * MODE_NORMAL AudioSwitch leaves routing to the system (media route: speaker, wired or
+     * Bluetooth A2DP; no earpiece). The playout AudioTrack is the caller's (GravixRtcModule).
+     *
+     * 0.7.0: with {@link #useAudioThread} the switch runs on the audio session thread and this
+     * call waits for it (at most {@link #SYNC_WAIT_MS}), so the caller's playout switch still
+     * comes after the mode. Rethrows what the switch threw.
+     */
+    public void applyModeProfileOnMainThread(
+            int mode, int usageType, int contentType, int streamType, boolean forceMode) {
+        if (!onAudioThread || Looper.myLooper() == handler.getLooper()) {
+            applyModeProfileNow(mode, usageType, contentType, streamType, forceMode);
+            return;
+        }
+        final CountDownLatch done = new CountDownLatch(1);
+        final Throwable[] failed = new Throwable[1];
+        pendingSync.add(() -> {
+            try {
+                applyModeProfileNow(mode, usageType, contentType, streamType, forceMode);
+            } catch (Throwable t) {
+                failed[0] = t;
+            } finally {
+                done.countDown();
+            }
+        });
+        handler.post(this::drainPendingSync);
+        boolean finished = false;
+        try {
+            finished = done.await(SYNC_WAIT_MS, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        if (!finished) {
+            GxLog.INSTANCE.w(TAG, "mode switch wait timed out after " + SYNC_WAIT_MS
+                    + " ms (mode " + mode + "): it runs later on the audio thread", null);
+        }
+        if (finished && failed[0] != null) throw new RuntimeException(failed[0]);
+    }
+
+    /** {@link #applyModeProfileOnMainThread} on the handler's thread. */
+    private void applyModeProfileNow(
+            int mode, int usageType, int contentType, int streamType, boolean forceMode) {
+        boolean changed = audioMode != mode || audioAttributeUsageType != usageType
+                || audioAttributeContentType != contentType || audioStreamType != streamType;
+        audioMode = mode;
+        audioAttributeUsageType = usageType;
+        audioAttributeContentType = contentType;
+        audioStreamType = streamType;
+        AudioSwitch sw = audioSwitch;
+        if (sw == null) {
+            // no session started by the app: the SDK sets (and later gives back) the mode itself
+            ModeStep step = GxPlayoutProfile.Companion.modeStep(
+                    mode, forceMode, audioManager.getMode(), ownsMode, modeBeforeOwn);
+            boolean owned = ownsMode;
+            if (owned && !step.getOwns()) releaseOwnedRoute(); // route back before the mode
+            if (step.getSetMode() != null) audioManager.setMode(step.getSetMode());
+            ownsMode = step.getOwns();
+            modeBeforeOwn = step.getBefore();
+            // the call mode is ours: choose the route too (never the earpiece)
+            if (ownsMode) applyOwnedRoute();
+            return;
+        }
+        if (!changed) return;
+        sw.deactivate();
+        sw.setAudioMode(mode);
+        sw.setAudioAttributeUsageType(usageType);
+        sw.setAudioAttributeContentType(contentType);
+        sw.setAudioStreamType(streamType);
+        sw.activate();
+        logSession("activate (mode profile)");
     }
 
     public void setForceHandleAudioRouting(boolean force) {
