@@ -49,7 +49,13 @@ export {
   gravixRecordableAudio,
   type GravixPlayoutProfile,
 } from './audio/recordableAudio';
-export { VideoView, type VideoViewProps } from './components/VideoView';
+export {
+  VideoView,
+  gravixVideoView,
+  gravixRenderersOf,
+  setGravixPictureInPicture,
+  type VideoViewProps,
+} from './components/VideoView';
 export {
   GravixPingChip,
   useGravixPing,
@@ -181,6 +187,7 @@ export {
 export {
   GravixBeautyEffect,
   GravixRoomCamera,
+  gravixCameraFlip,
   GRAVIX_CAMERA_PUBLISH_OPTIONS,
   gravixEffects,
   type GravixBeautyEffectOptions,

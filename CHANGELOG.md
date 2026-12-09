@@ -1,5 +1,144 @@
 # Changelog
 
+## 0.8.0 — 2026-12-10
+
+### Auto region: join with a token only
+
+Needs `gravix-rtc` 0.13 (peer range `>=0.13.0 <0.14.0`). Owner rule
+2026-12-09: no package asks the app for a server URL. The SDK picks the
+nearest region itself and fails over by itself, the same way in every Gravix
+SDK.
+
+- `room.connect(token)` (from `gravix-rtc` 0.13) is the documented join.
+  `GravixRoomCamera.connect(token, options?)` is new and still declares
+  `media: 'video'`.
+  - Region choice order: the token's region list, then our server-ranked
+    directory (same place, 48 h), then the built-in snapshot ranked by the
+    device time zone (Asia/Dhaka -> dac1).
+  - A refused region (drained node 500/503, socket closed without a status,
+    signal timeout) moves to the next one: at most 3 regions, about 15 s.
+  - Auth refusals (401/403) and the app's own cancel never fail over.
+- `connect(url, token)` still works but is deprecated.
+  - A Gravix fleet URL is only a hint; it never decides the region.
+  - Another server's URL (your own server, a test fleet) is dialled exactly as
+    given.
+- The region measurement now knows the network type without NetInfo.
+  - Before, React Native reported "unknown" unless the app passed NetInfo. So
+    the cellular join budget never applied, and Wi-Fi, cellular and VPN shared
+    one cached region.
+  - The `GravixRtc` native module now reports `{ type, vpn }`: Android uses
+    ConnectivityManager, iOS uses NWPathMonitor. It is read every 3 s while the
+    app is active and not at all in the background.
+  - VPN only changes the cache key (`wifi+vpn`). The type stays plain because
+    the core budgets by `'cellular'`.
+  - It also fills `navigator.connection.type`, so the join request and join
+    report carry the network type.
+  - An app's own `networkInfo` source still wins.
+  - Rollback: `registerGlobals({ networkInfo: false })`.
+  - Android uses `ACCESS_NETWORK_STATE`, already in the library manifest. An
+    app that strips it reads `unknown`.
+  - iOS links `Network.framework` (podspec). Run `pod install` after upgrading.
+- The core's remote-video receive watcher (`GravixReceiveWatch`) asks a stuck
+  remote video for a keyframe, then resubscribes it, without a rejoin.
+  - React Native has no `document`, so `registerGlobals()` now tells it when
+    the app is in the background, from `AppState`. Only `background` counts;
+    iOS `inactive` does not.
+  - An app's own `GravixReceiveWatch.appActive` is kept.
+  - Rollback: `GravixReceiveWatch.enabled = false`.
+- The example app joins with a token only, and its device-run harness joins
+  token-only. `regionAuto=0` keeps the old dial-the-token-server's-URL run.
+
+### Frozen / black remote video
+
+Frozen/black remote video fixes. A viewer could keep a frozen last frame or a
+black view until it rejoined (QudaLive report, 2026-12-09). Neither cause below
+was caught on a phone; both are code-verified.
+
+- `VideoView` remounts its native view when the shown track changes. The SFU
+  reuses the stream id when a track is resubscribed, react-native-webrtc reuses
+  the `MediaStream` (and its URL) by that id, and the native `WebRTCView`
+  ignores an unchanged URL. So a `VideoView` that stayed mounted through the
+  swap kept drawing the removed track. The stream is now read at render time,
+  so a new view never starts on the previous track's URL. The same track
+  re-rendering does not remount. Adaptive stream moves to the new track once,
+  with no size or visibility blip. Rollback: `registerGlobals({
+  videoViewRemount: false })` or `gravixVideoView.remountOnTrackChange = false`.
+- Android: H.264 remote video has a software decoder fallback. H.264 was decoded
+  in hardware only, and the hardware decoder re-inits on every 540p/180p layer
+  switch. A failed re-init asked libwebrtc for a software decoder that did not
+  exist, so the stream never decoded again. Now libwebrtc's
+  `VideoDecoderFallback` switches to Android's software AVC decoder
+  (`PlatformSoftwareVideoDecoderFactory`). Hardware stays first. Applies to the
+  webrtc-sdk build only (the default). Rollback:
+  `GravixRtc.setup(h264DecoderFallback = false)`.
+
+### Publisher: video stopped after a camera flip / black on some cameras
+
+Seen on phones 2026-12-09 (QudaLive frozen/black report). In both, the
+hardware H.264 encoder refused a layer and the track left H.264. Stats showed
+libvpx: VP8 that H.264 viewers cannot decode, or nothing sent at all.
+
+- Android: every H.264 simulcast layer is encoded at an even size. The hardware
+  encoder refuses odd sizes ("MediaCodec requires 2x2 alignment"), and libwebrtc
+  aligned only the top layer. A lower layer could come out odd, for example
+  135x240 after a flip, or on a camera that only offers 800x600. The layer
+  encoder now rounds an odd size down to even (at most 1 px; not cropped).
+  Rollback: `GravixRtc.setup(h264EvenLayers = false)`.
+  Opt-in: `alignAllLayersInfo` makes libwebrtc align every layer itself.
+  Run time: `GravixRtc.setH264EncodeFixes(...)`.
+- Android: the H.264 simulcast adapter's fallback encoder is now Android's
+  software H.264 encoder (it was the hardware encoder again). It covers
+  hardware failures OTHER than size: the encoder instance limit, or a codec that
+  fails to configure or start. It does not rescue an odd size, because it has
+  the same 2x2 check; even layers (above) are the fix for B1/B2. It sends
+  constrained baseline H.264 and reports itself as software, so libwebrtc's CPU
+  adaptation applies. If the WebRTC build lacks the internal classes it needs,
+  the fallback stays the hardware encoder; there is no crash. Not yet verified
+  on a phone.
+  Rollback: `GravixRtc.setup(h264SoftwareEncoderFallback = false)`.
+- `GravixRoomCamera.switchCamera()` (no effect) keeps the capture size and fps.
+  It asks for the other lens by `deviceId` from `enumerateDevices()`. A phone
+  that lists no camera with that facing keeps the live camera instead of
+  reopening the same lens. Up to 0.7.x the flip passed only `facingMode`, so the
+  camera reopened at 1280x720.
+  Rollback: `registerGlobals({ cameraFlipKeepFormat: false })` or
+  `gravixCameraFlip.keepCaptureFormat = false`.
+- The example harness has a debug-only `failFirst=1` launch extra (region
+  failover phone case).
+
+### gravix-rtc 0.13 round 5: background pause, H.264 only, draw count
+
+- `VideoView` keeps a draw count on each remote video track it shows
+  (`gravixRenderers`; `gravixRenderersOf(track)` reads it): +1 per visible
+  view, back down on hide, unmount or a track swap. gravix-rtc's receive
+  watcher leaves a track drawn by nobody alone, the React Native reading of the
+  web's "attached to no element" check. Before, with adaptive stream off,
+  nothing told the watcher, and it could resubscribe a video nobody showed. A
+  track never shown by a `VideoView` has no count and stays watched (one
+  that a `VideoView` showed earlier and the app now draws with its own
+  `RTCView` stays at 0 and is not watched). The gravix-rtc 0.13 watcher
+  reads the count (`GravixReceiveWatch.renderPresenceGate`, default true).
+  Rollback: `registerGlobals({ videoViewRenderPresence: false })` or
+  `gravixVideoView.renderPresence = false`.
+- Background pause (gravix-rtc `GravixVideoFixes.rnBackgroundPause`): a
+  remote video shown in a `VideoView` with adaptive stream pauses 5 s after
+  the app goes to the background and resumes in the foreground.
+  `registerGlobals()` already hands gravix-rtc the `AppState` getter; no app
+  change. Needs JS running in the background. Not yet phone-verified.
+  Picture-in-picture is never paused: `VideoView` has a `pictureInPicture`
+  prop, and `setGravixPictureInPicture(on)` sets it for every view (Android
+  PiP pauses the activity, so AppState reads `background`; the view used to
+  report PiP as always off, and the PiP picture froze after 5 s).
+  Rollback: `GravixVideoFixes.rnBackgroundPause = false`.
+- H.264 only on an H.264 track (gravix-rtc `GravixVideoFixes.h264KeepCodec`):
+  the server's answer for that track keeps the H.264 codecs only, so a failed
+  encoder cannot switch the track to VP8. Cost: if no H.264 encoder works at
+  all, the track sends no video. Not yet phone-verified. Rollback:
+  `GravixVideoFixes.h264KeepCodec = false`.
+- `room.prepareConnection()` without a URL; the URL form is deprecated.
+- All gravix-rtc 0.13 changes: `GravixRegionFailover.rollbackTo0123()`
+  (`restoreDefaults()` turns them back on).
+
 ## 0.7.2 — 2026-12-09
 
 - Needs `gravix-rtc` 0.12.3: a Bangladesh phone's first join of the day goes to

@@ -304,6 +304,21 @@ export interface GravixRoomCameraState {
  * Use this instead of `localParticipant.setCameraEnabled` for the camera:
  * calling both opens two cameras.
  */
+/**
+ * Run-time switches for `GravixRoomCamera.switchCamera()` on a normal (non-effect) camera.
+ *
+ * `keepCaptureFormat` (0.8.0, default true): the flip restarts the camera with the same capture
+ * size and fps as `setCameraEnabled(true)`, and with the deviceId of the lens it asks for
+ * (from `enumerateDevices()`). A phone that lists no camera with that facing keeps the live
+ * camera (no restart). Up to 0.7.x the flip passed only `facingMode`: the core's restartTrack
+ * then dropped the capture size and reopened the camera at 1280x720, the hardware H.264
+ * encoder got an odd simulcast layer size and the track fell to VP8 (libvpx), which H.264
+ * viewers cannot decode: frozen, then black (2026-12-09 phones, B1). `false` = the 0.7.x
+ * facingMode-only restart (rollback).
+ */
+export declare const gravixCameraFlip: {
+    keepCaptureFormat: boolean;
+};
 export declare class GravixRoomCamera {
     readonly room: Room;
     private readonly binding;
@@ -358,8 +373,16 @@ export declare class GravixRoomCamera {
      * Rejects when the room does not connect (the camera opened for it is
      * closed); otherwise resolves with the camera result, like
      * {@link setCameraEnabled}.
+     *
+     * 0.8.0: the token is all it needs (`camera.connect(token)`); the SDK picks
+     * the nearest region and fails over by itself (gravix-rtc 0.13).
      */
-    connect(url: string, token: string, options?: RoomConnectOptions): Promise<boolean>;
+    connect(token: string, options?: RoomConnectOptions): Promise<boolean>;
+    /**
+     * @deprecated 0.8.0: use `connect(token)`. A Gravix fleet url is only a
+     * hint (the SDK picks the region); another server's url is dialled as given.
+     */
+    connect(url: string | undefined, token: string, options?: RoomConnectOptions): Promise<boolean>;
     private applyCamera;
     private openOwned;
     /** Opens the effect's camera; null when it could not. */
@@ -367,6 +390,8 @@ export declare class GravixRoomCamera {
     private publishOwned;
     private closeOwned;
     private openNormal;
+    /** The capture size + fps of the normal camera (open and flip use the same). */
+    private captureResolution;
     /** Front <-> back. With the effect owning the camera it flips its own lens (same track, no republish). */
     switchCamera(): Promise<void>;
     private closeAfterLeave;

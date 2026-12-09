@@ -57,6 +57,13 @@ export interface Spec extends TurboModule {
    * rules are in JS (`src/features/videoQuality.ts`).
    */
   getDeviceInfo(): Promise<Object>;
+  /**
+   * 0.8.0: `{ type, vpn }` of the active network for the region measurement
+   * (`src/features/autoRegion.ts`): type `wifi` | `cellular` | `ethernet` |
+   * `none` | `unknown`; `vpn` true when a VPN carries the traffic.
+   * Synchronous: read every few seconds while the app is active.
+   */
+  getNetworkState(): Object;
 }
 
 export default TurboModuleRegistry.get<Spec>('GravixRtc');

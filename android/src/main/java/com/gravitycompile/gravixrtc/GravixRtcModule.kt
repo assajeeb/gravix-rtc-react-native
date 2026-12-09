@@ -277,6 +277,10 @@ class GravixRtcModule(reactContext: ReactApplicationContext) :
         }
     }
 
+    // 0.8.0: network type for the region measurement (src/features/autoRegion.ts).
+    override fun getNetworkState(): WritableMap =
+        GxNetworkState.read(reactApplicationContext.applicationContext)
+
     // Device facts for the per-device video tier (src/features/videoQuality.ts).
     // Off the module thread: the MediaCodecList walk can take ~100 ms.
     override fun getDeviceInfo(promise: Promise) {
@@ -301,7 +305,7 @@ class GravixRtcModule(reactContext: ReactApplicationContext) :
 
     companion object {
         const val NAME = "GravixRtc"
-        const val NATIVE_VERSION = "0.7.1"
+        const val NATIVE_VERSION = "0.8.0"
         const val REGION_STORE_PREFS = "gravix_rtc_region_store"
 
         /** Keep in sync with `NATIVE_FEATURES` in src/unsupported.ts and the iOS module. */

@@ -21,6 +21,10 @@ import * as gravixCore from 'gravix-rtc';
 import { Room } from 'gravix-rtc';
 import { installRegionStore } from './features/regionStore';
 import {
+  createNativeNetworkSource,
+  installReceiveWatchAppState,
+} from './features/autoRegion';
+import {
   applyDefaultSdkLogs,
   gravixSetLogLevel,
   type GravixLogLevel,
@@ -51,6 +55,8 @@ import {
   installMediaOrderWarning,
 } from './features/mediaOrder';
 import { installGravixCameraGuard } from './features/cameraGuard';
+import { gravixVideoView } from './components/VideoView';
+import { gravixCameraFlip } from './features/beauty';
 import type { GravixNoiseSuppressionMode } from 'gravix-rtc';
 import { GravixNoiseSuppression } from './features/noiseSuppression';
 import { installDOMException } from './polyfills/DOMException';
@@ -154,12 +160,17 @@ export interface RegisterGlobalsOptions {
    */
   regionStore?: boolean;
   /**
-   * A NetInfo-like source (`import NetInfo from '@react-native-community/netinfo'`)
-   * so the region measurement knows Wi-Fi from cellular and re-measures when the
-   * network changes. Optional: without it all networks share one cache and only
-   * the refresh timer re-measures. A no-op on gravix-rtc 0.11 and older.
+   * Where the region measurement learns the network type (Wi-Fi / cellular /
+   * ethernet, VPN in the cache key) and when it changed, so each network keeps
+   * its own answer and a switch re-measures. 0.8.0 default: the `GravixRtc`
+   * native module (Android ConnectivityManager, iOS NWPathMonitor; read every
+   * 3 s while the app is active), nothing for the app to pass. A NetInfo-like
+   * source (`import NetInfo from '@react-native-community/netinfo'`) still
+   * wins when given. `false` = no feed (rollback: the 0.7.x "unknown"). A
+   * no-op on gravix-rtc 0.11 and older and on a native build without
+   * `getNetworkState`.
    */
-  networkInfo?: GravixNetInfoSource;
+  networkInfo?: GravixNetInfoSource | false;
   /**
    * Android: recordable room audio (opt-in, default false). Screen recorders
    * capture "internal audio" through AudioPlaybackCapture, which never
@@ -175,6 +186,26 @@ export interface RegisterGlobalsOptions {
    * No effect on iOS. See `GravixRecordableAudio`.
    */
   recordableAudio?: boolean;
+  /**
+   * 0.8.0: `VideoView` remounts its native view when the shown track changes
+   * (a resubscribe reuses the stream id and URL, and the native view ignores
+   * an unchanged URL, so it kept the dead track: frozen or black video until
+   * a rejoin). Default true; `false` = no remount (rollback). Run time:
+   * `gravixVideoView.remountOnTrackChange`.
+   */
+  videoViewRemount?: boolean;
+  /**
+   * 0.8.0: `GravixRoomCamera.switchCamera()` keeps the capture size + fps and asks for the
+   * other lens by deviceId (no restart when the phone lists none). Default true; `false` =
+   * the 0.7.x facingMode-only restart (rollback). Run time: `gravixCameraFlip.keepCaptureFormat`.
+   */
+  cameraFlipKeepFormat?: boolean;
+  /**
+   * 0.8.0: `VideoView` keeps a render-presence count on remote video tracks, so gravix-rtc's
+   * receive watcher leaves a video nobody draws alone (also with adaptive stream off).
+   * Default true; `false` = no count (rollback). Run time: `gravixVideoView.renderPresence`.
+   */
+  videoViewRenderPresence?: boolean;
 }
 
 /** What the gravix-rtc core reads to tell it runs in React Native (`getReactNativeOs`). */
@@ -275,11 +306,22 @@ export function registerGlobals(options: RegisterGlobalsOptions = {}): void {
     gravixPublishStallRecovery.config.enabled = false;
     gravixVideoLayerFloor.config.enabled = false;
   }
+  gravixVideoView.remountOnTrackChange = opts.videoViewRemount !== false;
+  gravixVideoView.renderPresence = opts.videoViewRenderPresence !== false;
+  gravixCameraFlip.keepCaptureFormat = opts.cameraFlipKeepFormat !== false;
   gravixMediaOrderWarning.enabled = opts.mediaOrderWarning !== false;
   installMediaOrderWarning(Room);
   shimWebStreams();
   if (opts.regionStore) installRegionStore(gravixCore);
-  if (opts.networkInfo) installNetworkInfo(gravixCore, opts.networkInfo);
+  if (opts.networkInfo !== false) {
+    const source = opts.networkInfo ?? createNativeNetworkSource();
+    if (source) installNetworkInfo(gravixCore, source);
+  }
+  // the core's remote-video receive watcher: no `document` here, AppState says
+  // when the app is in the background (rollback: GravixReceiveWatch.enabled = false)
+  installReceiveWatchAppState(
+    (gravixCore as { GravixReceiveWatch?: unknown }).GravixReceiveWatch
+  );
 }
 
 /** Test hook: lets a test call `registerGlobals` again. @internal */

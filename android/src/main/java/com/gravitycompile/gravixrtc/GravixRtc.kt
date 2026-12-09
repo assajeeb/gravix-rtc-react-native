@@ -73,6 +73,20 @@ object GravixRtc {
         // published seconds before the camera with simulcast: the camera-start probe is capped at
         // 2x the current estimate; this lets it reach the new allocation. See [setBweAllocProbe].
         bweAllocProbe: Boolean = false,
+        // 0.8.0: H.264 remote video gets a software decoder fallback (Android's software AVC
+        // MediaCodec behind libwebrtc's VideoDecoderFallback). H.264 was decoded in hardware
+        // only, and a hardware decoder that fails to re-init on a simulcast layer switch left
+        // the remote video frozen or black until a rejoin. Webrtc-sdk build only (the default).
+        // Rollback: false = hardware-only H.264 (0.7.x).
+        h264DecoderFallback: Boolean = true,
+        // 0.8.0: every H.264 simulcast layer is encoded at an even size (the hardware encoder
+        // refuses odd sizes and libwebrtc then moved the track to VP8, which H.264 viewers cannot
+        // decode: black after a camera flip, or from the start on an 800x600 camera). Rollback:
+        // false = the layer size libwebrtc picks (0.7.x).
+        h264EvenLayers: Boolean = true,
+        // 0.8.0: Android's software H.264 encoder is the simulcast adapter's fallback (0.7.x:
+        // the hardware encoder again). Rollback: false = 0.7.x.
+        h264SoftwareEncoderFallback: Boolean = true,
     ) {
         com.gravitycompile.gravixrtc.audio.AudioSwitchManager.useAudioThread = audioThread
         com.gravitycompile.gravixrtc.audio.AudioSwitchManager.routeVerifyEnabled = routeVerify
@@ -87,12 +101,16 @@ object GravixRtc {
             options.fieldTrials = GxFieldTrials.merge(options.fieldTrials, fieldTrials)
         }
         if (bweAllocProbe) setBweAllocProbe()
+        GxVideoEncoderFactory.h264DecoderFallback = h264DecoderFallback
+        GxVideoEncoderFactory.h264EvenLayers = h264EvenLayers
+        GxVideoEncoderFactory.h264SoftwareEncoderFallback = h264SoftwareEncoderFallback
         // video codecs: react-native-webrtc's codec list (hardware H.264, software VP8 / VP9 /
         // AV1). 0.7.0: hardware H.264 goes through libwebrtc's simulcast adapter so every
         // simulcast layer is really sent (GxVideoEncoderFactory). Only with the webrtc-sdk
         // build (default; gravixWebrtcSdk=false = jitsi = the old single-stream H.264), and
-        // only when the app set no factories of its own. The decoders stay react-native-webrtc's
-        // (the module replaces BOTH when either one is missing).
+        // only when the app set no factories of its own. The decoders stay react-native-webrtc's,
+        // with a software fallback for H.264 since 0.8.0 (the module replaces BOTH when either
+        // one is missing).
         if (options.videoEncoderFactory == null && options.videoDecoderFactory == null &&
             GxVideoEncoderFactory.available()) {
             options.videoEncoderFactory = GxVideoEncoderFactory()
@@ -113,6 +131,35 @@ object GravixRtc {
      * launcher activity's `onCreate` before `super.onCreate` on a cold start. Later calls
      * change nothing for this process. Returns the field-trial string now set.
      */
+    /**
+     * 0.8.0 run-time switches for the H.264 publish fixes (the same as the [setup] parameters):
+     * [evenLayers] = every simulcast layer encoded at an even size (read at each layer init);
+     * [softwareFallback] = Android's software H.264 encoder as the simulcast fallback (read when
+     * the first H.264 encoder is created in this process, so call it before publishing);
+     * [alignAllLayersInfo] = opt-in, libwebrtc told to align every layer (default off).
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun setH264EncodeFixes(
+        evenLayers: Boolean = true,
+        softwareFallback: Boolean = true,
+        alignAllLayersInfo: Boolean = false,
+    ) {
+        GxVideoEncoderFactory.h264EvenLayers = evenLayers
+        GxVideoEncoderFactory.h264SoftwareEncoderFallback = softwareFallback
+        GxVideoEncoderFactory.h264AlignAllLayersInfo = alignAllLayersInfo
+    }
+
+    /**
+     * TEST ONLY (device checks): the next [count] hardware H.264 simulcast layer inits fail with
+     * ERROR (a non-size failure), so libwebrtc's per-layer wrapper switches that layer to the
+     * software H.264 fallback. 0 = off (default). Never call it in a release app.
+     */
+    @JvmStatic
+    fun failH264HardwareInitsForTesting(count: Int) {
+        GxVideoEncoderFactory.debugHardwareInitFailures.set(count.coerceAtLeast(0))
+    }
+
     @JvmStatic
     fun setBweAllocProbe(): String {
         val options = WebRTCModuleOptions.getInstance()

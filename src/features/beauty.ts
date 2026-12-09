@@ -678,6 +678,54 @@ export interface GravixRoomCameraState {
  * Use this instead of `localParticipant.setCameraEnabled` for the camera:
  * calling both opens two cameras.
  */
+/**
+ * Run-time switches for `GravixRoomCamera.switchCamera()` on a normal (non-effect) camera.
+ *
+ * `keepCaptureFormat` (0.8.0, default true): the flip restarts the camera with the same capture
+ * size and fps as `setCameraEnabled(true)`, and with the deviceId of the lens it asks for
+ * (from `enumerateDevices()`). A phone that lists no camera with that facing keeps the live
+ * camera (no restart). Up to 0.7.x the flip passed only `facingMode`: the core's restartTrack
+ * then dropped the capture size and reopened the camera at 1280x720, the hardware H.264
+ * encoder got an odd simulcast layer size and the track fell to VP8 (libvpx), which H.264
+ * viewers cannot decode: frozen, then black (2026-12-09 phones, B1). `false` = the 0.7.x
+ * facingMode-only restart (rollback).
+ */
+export const gravixCameraFlip = { keepCaptureFormat: true };
+
+type DeviceInfoLike = { kind?: unknown; deviceId?: unknown; facing?: unknown };
+
+/**
+ * The deviceId of a camera with [facing] ('front' | 'environment', react-native-webrtc's
+ * enumerateDevices field). undefined = no usable list (the caller flips by facingMode);
+ * null = the phone lists cameras with a facing but none with this one.
+ */
+async function cameraWithFacing(
+  facing: 'front' | 'environment'
+): Promise<string | null | undefined> {
+  type Md = { enumerateDevices?: () => Promise<unknown> };
+  const md =
+    (globalThis as { navigator?: { mediaDevices?: Md } }).navigator
+      ?.mediaDevices ?? undefined;
+  if (typeof md?.enumerateDevices !== 'function') return undefined;
+  let list: unknown;
+  try {
+    list = await md.enumerateDevices();
+  } catch (e) {
+    log(`camera list unavailable: ${String(e)}`);
+    return undefined;
+  }
+  if (!Array.isArray(list)) return undefined;
+  const cams = (list as DeviceInfoLike[]).filter(
+    (d) =>
+      d?.kind === 'videoinput' &&
+      typeof d.deviceId === 'string' &&
+      (d.facing === 'front' || d.facing === 'environment')
+  );
+  if (!cams.length) return undefined;
+  const hit = cams.find((d) => d.facing === facing);
+  return hit ? (hit.deviceId as string) : null;
+}
+
 export class GravixRoomCamera {
   readonly room: Room;
   private readonly binding: GravixVideoEffectBinding;
@@ -821,21 +869,45 @@ export class GravixRoomCamera {
    * Rejects when the room does not connect (the camera opened for it is
    * closed); otherwise resolves with the camera result, like
    * {@link setCameraEnabled}.
+   *
+   * 0.8.0: the token is all it needs (`camera.connect(token)`); the SDK picks
+   * the nearest region and fails over by itself (gravix-rtc 0.13).
    */
-  async connect(
-    url: string,
+  connect(token: string, options?: RoomConnectOptions): Promise<boolean>;
+  /**
+   * @deprecated 0.8.0: use `connect(token)`. A Gravix fleet url is only a
+   * hint (the SDK picks the region); another server's url is dialled as given.
+   */
+  connect(
+    url: string | undefined,
     token: string,
-    options: RoomConnectOptions = {}
+    options?: RoomConnectOptions
+  ): Promise<boolean>;
+  async connect(
+    urlOrToken: string | undefined,
+    tokenOrOptions?: string | RoomConnectOptions,
+    maybeOptions?: RoomConnectOptions
   ): Promise<boolean> {
+    // the core's own rule (Room.connect): a string second argument is the token
+    const urlForm = typeof tokenOrOptions === 'string';
+    // an empty url (a token server that stopped sending one) is url-free too
+    const url = urlForm && urlOrToken ? urlOrToken : undefined;
+    const token = (urlForm ? tokenOrOptions : urlOrToken) as string;
+    const options =
+      (urlForm ? maybeOptions : (tokenOrOptions as RoomConnectOptions)) ?? {};
     this._wanted = true; // before any await: a later setCameraEnabled(false) wins
     const opts: RoomConnectOptions = { media: 'video', ...options };
+    const dial = () =>
+      url === undefined
+        ? this.room.connect(token, opts)
+        : this.room.connect(url, token, opts);
     const owner = this.binding.cameraOwner;
     if (!this.openDuringConnect || !owner || !(await owner.canOwnCamera())) {
-      await this.room.connect(url, token, opts);
+      await dial();
       if (this._wanted !== true || this._disposed) return this._cameraEnabled; // a newer off wins
       return this.setCameraEnabled(true);
     }
-    const connected = this.room.connect(url, token, opts);
+    const connected = dial();
     const camera = this.serial(async () => {
       if (this._disposed || this._cameraEnabled) {
         await connected.catch(() => undefined);
@@ -997,18 +1069,12 @@ export class GravixRoomCamera {
 
   private async openNormal(): Promise<boolean> {
     const lp = this.room.localParticipant;
-    const fps = this.binding.captureFps(this.baseFps);
-    const s = this.shortSide;
     try {
       const pub = await lp.setCameraEnabled(
         true,
         {
           facingMode: this._position === 'front' ? 'user' : 'environment',
-          resolution: {
-            width: Math.round((s * 16) / 9),
-            height: s,
-            frameRate: fps,
-          },
+          resolution: this.captureResolution(),
         },
         this.publishOptions
       );
@@ -1022,6 +1088,20 @@ export class GravixRoomCamera {
     if (t && this.binding.effect)
       await this.binding.onCameraTrack({ track: t });
     return true;
+  }
+
+  /** The capture size + fps of the normal camera (open and flip use the same). */
+  private captureResolution(): {
+    width: number;
+    height: number;
+    frameRate: number;
+  } {
+    const s = this.shortSide;
+    return {
+      width: Math.round((s * 16) / 9),
+      height: s,
+      frameRate: this.binding.captureFps(this.baseFps),
+    };
   }
 
   /** Front <-> back. With the effect owning the camera it flips its own lens (same track, no republish). */
@@ -1040,9 +1120,30 @@ export class GravixRoomCamera {
       if (!t) return;
       const next: GravixCameraPosition =
         this._position === 'front' ? 'back' : 'front';
-      await t.restartTrack({
-        facingMode: next === 'front' ? 'user' : 'environment',
-      });
+      const facingMode = next === 'front' ? 'user' : 'environment';
+      if (!gravixCameraFlip.keepCaptureFormat) {
+        await t.restartTrack({ facingMode });
+      } else {
+        const deviceId = await cameraWithFacing(
+          next === 'front' ? 'front' : 'environment'
+        );
+        if (deviceId === null) {
+          // e.g. the Infinix test phone lists one (front) camera: a restart would reopen the
+          // same lens and only interrupt the live video
+          log(
+            `flip: this phone lists no ${next} camera; the camera stays ${this._position}`
+          );
+          return;
+        }
+        await t.restartTrack({
+          facingMode,
+          ...(deviceId !== undefined ? { deviceId } : {}),
+          resolution: this.captureResolution(),
+        });
+        log(
+          `flip: ${next} camera${deviceId !== undefined ? ` ${deviceId}` : ''}, ${this.shortSide}p kept`
+        );
+      }
       this._position = next;
       if (this.binding.effect) await this.binding.onCameraTrack({ track: t });
       this.emit();

@@ -31,12 +31,12 @@ and the web `gravix-rtc` package.
 ## Install
 
 ```sh
-npm install gravix-rtc-react-native gravix-rtc@^0.12.3 react-native-webrtc@^155.0.0
+npm install gravix-rtc-react-native gravix-rtc@^0.13.0 react-native-webrtc@^155.0.0
 ```
 
-`gravix-rtc` 0.10.x and 0.11.x both work. npm has 0.10.0 today (2026-12-01);
-move to **0.11.0** once it is published: it has the fix for muted room music
-being reported as speaking.
+Needs `gravix-rtc` **0.13** (peer range `>=0.13.0 <0.14.0`): the release
+that joins with a token only, picks the region itself and fails over to the
+next region.
 
 React Native **0.79+**, with the New Architecture or the old one (one
 package for both). Tested: 0.88.0 New Architecture (React 19.3, Gradle 9.4,
@@ -170,10 +170,10 @@ import {
   AudioSession, GravixRoomProvider, Room, Track, useRoom, VideoView,
 } from 'gravix-rtc-react-native';
 
-async function join(url: string, token: string) {
+async function join(token: string) {
   const room = new Room({ adaptiveStream: true, dynacast: true });
   await AudioSession.startAudioSession();
-  await room.connect(url, token);           // token from your server
+  await room.connect(token);                // token from your server; the SDK picks the region
   await room.localParticipant.setMicrophoneEnabled(true);
   return room;
 }
@@ -195,8 +195,9 @@ Speaker: `AudioSession.setSpeakerphoneOn(true | false)`.
 
 ## Gravix extras (from gravix-rtc)
 
-- **Tokens:** `GravixTokenProvider.endpoint(url)` / `.callback(fn)` /
-  `.literal({ token, url })`, `connectWithTokenProvider(room, {...})`.
+- **Tokens:** `GravixTokenProvider.endpoint(tokenEndpoint)` / `.callback(fn)` /
+  `.literal({ token })`, `connectWithTokenProvider(room, {...})`. A token
+  answer needs no `url`.
   `GravixTokenProvider.local` and `createToken` sign on the device (needs the
   App Certificate in the app; prefer a server). `registerGlobals()` installs an
   HMAC-SHA256-only `crypto.subtle` for this, since Hermes has no WebCrypto.
@@ -207,13 +208,22 @@ Speaker: `AudioSession.setSpeakerphoneOn(true | false)`.
   `switchTo` / `leave` work as in the
   [gravix-rtc README](https://www.npmjs.com/package/gravix-rtc). Full recipe:
   [Fast join (warm before the tap)](#fast-join-warm-before-the-tap).
-- **Region selection:** automatic, no setup (needs the gravix-rtc release
-  with automatic region selection: upcoming, web 0.12.0; not in 0.11). The SDK
-  chooses the region; an app cannot pin one with a url.
-  - The `url` from your token server (a Gravix fleet host, `wss://<region>.gravixcloud.com`,
-    or any host of https://console.gravixcloud.com/v1/regions) is only the last fallback.
-    A `url` that is not a Gravix fleet host (your own server) is dialled exactly as given
-    and never measured. Retired hosts are refused.
+- **Region selection:** automatic, no setup. Join with the token only
+  (`room.connect(token)`); the SDK chooses the nearest region and fails over by
+  itself.
+  - Where the regions come from: the token's region list, then our
+    server-ranked directory (kept on the device, same place, 48 h), then a
+    built-in list ranked by the device time zone (Asia/Dhaka -> dac1).
+  - Failover: a region that refuses the join (a drained node, a socket closed
+    without an answer, a signal timeout) is left for the next one. At most 3
+    regions and about 15 s per connect. A refusing region is not the first pick
+    for 60 s. An auth refusal (401/403) or your own cancel never fails over.
+  - In a call, when the server asks the session to move (a node draining), the
+    SDK reconnects to another region; the app does nothing.
+  - Older apps: `room.connect(url, token)` still works but is deprecated. A
+    Gravix fleet url is only a hint and never decides the region. A url that is
+    not a Gravix fleet host (your own server) is dialled exactly as given and
+    never measured. Retired hosts are refused.
   - The SDK starts the measurement itself when the `Room` is created. You no longer need
     `startRegionMeasurement`; if you still call it, it works. Remove it when you upgrade.
   - First join is faster: a built-in region snapshot is sampled while the directory loads,
@@ -226,17 +236,56 @@ Speaker: `AudioSession.setSpeakerphoneOn(true | false)`.
     `nearest`, `cached`, `est`, `standby`, `token`, `connect-ladder`.
   - `registerGlobals()` keeps the measured region across app starts (`regionStore: false`
     turns that off).
-  - Rollbacks: `region: { auto: false }` (see the gravix-rtc README) is the exact 0.11.0
-    behaviour, for debugging only. Finer: `GravixRegionHomeGuard.homeFastJoin = false`,
+  - Rollbacks: `GravixRegionFailover.autoFailover = false` (no join or restart
+    failover), `GravixRegionFailover.rollbackTo0123()` (one call: every gravix-rtc
+    0.13.0 change off: the failover ladders, the time-zone pick, the retry hint,
+    the drain move, the restart ladder, the standby refusal parsing, the receive
+    watcher, the React Native no-observed-view fix
+    `GravixVideoFixes.rnUnobservedNoPause`, the H.264 answer trim
+    `GravixVideoFixes.h264KeepCodec`, the background pause
+    `GravixVideoFixes.rnBackgroundPause` and the empty-list drain move
+    `GravixRegionFailover.emptyLeaveMoves`; `GravixRegionFailover.restoreDefaults()`
+    turns it back on), `region: { auto: false }` (the exact 0.11.0 behaviour, for
+    debugging only). Finer: `GravixRegionHomeGuard.homeFastJoin = false`,
     `GravixRegionHomeGuard.rollbackTo0123()` and the `GravixFirstJoin` flags.
-- **Network type (optional):** React Native does not report Wi-Fi vs cellular to the
-  core, so both share one region cache and a network switch waits for the refresh
-  timer. Pass a NetInfo-like source to fix that (no new dependency; needs a core
-  with automatic region selection, a no-op on gravix-rtc 0.11):
-  `import NetInfo from '@react-native-community/netinfo'; registerGlobals({ networkInfo: NetInfo })`.
-  The source needs `addEventListener(listener(state))` and, optionally, `fetch()`;
-  `state.type` is used. Wi-Fi and cellular then keep separate answers and a change
-  re-measures.
+- **Network type:** automatic since 0.8.0. The `GravixRtc` native module tells
+  the region measurement Wi-Fi, cellular or ethernet, and whether a VPN is on,
+  so each keeps its own answer and a switch re-measures. A NetInfo-like source
+  still wins when you pass one
+  (`registerGlobals({ networkInfo: NetInfo })`); `networkInfo: false` turns the
+  feed off.
+- **Stuck remote video:** gravix-rtc's receive watcher asks a frozen or black
+  remote video for a keyframe, then resubscribes it, without a rejoin.
+  `registerGlobals()` tells it when the app is in the background (from
+  `AppState`). `VideoView` keeps a draw count on each remote video it shows
+  (`gravixRenderers`), so the watcher can leave alone a track whose visible
+  `VideoView`s all went away (hidden, unmounted, or showing another track),
+  also with adaptive stream off (gravix-rtc 0.13 reads the count; its
+  rollback is `GravixReceiveWatch.renderPresenceGate = false`).
+  A track you draw with your own `RTCView` stays watched, unless a
+  `VideoView` showed it earlier (its count then stays at 0). Rollback:
+  `GravixReceiveWatch.enabled = false` (the watcher only),
+  `registerGlobals({ videoViewRenderPresence: false })` (no draw count), or
+  `GravixRegionFailover.rollbackTo0123()` (all of gravix-rtc 0.13.0).
+- **Background pause:** with adaptive stream on, a remote video shown in a
+  `VideoView` pauses 5 s after the app goes to the background and resumes as
+  soon as it comes back (the web already did this). `registerGlobals()`
+  supplies the app state; nothing to wire. A video drawn by your own
+  `RTCView` is never paused this way. A video in picture-in-picture is never
+  paused either: pass `pictureInPicture` to that `VideoView`, or call
+  `setGravixPictureInPicture(true/false)` from your PiP state (Android PiP
+  pauses the activity, so the app reads as backgrounded; without this the PiP
+  picture froze after 5 s). It needs JS to keep running in the
+  background (Android with a foreground service); where JS is frozen nothing
+  is sent. Rollback: `GravixVideoFixes.rnBackgroundPause = false`.
+- **H.264 stays H.264:** a camera published with `videoCodec: 'h264'` can no
+  longer fall back to VP8 on the same track (the server treated that as an
+  invalid codec change; H.264 viewers saw black). If no H.264 encoder works at
+  all, that track sends no video. Rollback:
+  `GravixVideoFixes.h264KeepCodec = false`.
+- **Warm-up:** `room.prepareConnection()` takes no URL; it warms the region
+  the join will use. `prepareConnection(url, ...)` still works and is
+  deprecated.
 - **Join:** `prewarmJoin(...)`, `RoomEvent.JoinTimeline`, join retry, standby
   sockets.
 - **Singer mode (publish half):** `room.setSingerMode(on, options)`.
@@ -428,7 +477,7 @@ export function onCardPress(request: GravixTokenRequest): void {
     connect: async (room, target) => {
       await Promise.all([
         AudioSession.startAudioSession(),
-        // Not room.connect(target.url, target.token): defaultConnect passes the
+        // Not room.connect(target.token): defaultConnect passes the
         // region the warm chose (so the standby is used) and the token timing.
         GravixPrejoin.defaultConnect(room, target, { joinTimeline: { tapAt } }),
       ]);
@@ -505,11 +554,11 @@ Every join logs one `[timeline]` line (above). A warmed join looks like this:
 | `tapToConnectStart` | small (expected; `prepare` runs first) | your app work before connect |
 | `wsOpen` | near 0 (expected; socket already open) | 1 to 1.5 s on mobile (QudaLive field log) |
 
-- `standby: none`: nothing was warmed for this url + token. Either no warm
+- `standby: none`: nothing was warmed for this token. Either no warm
   ran (also: the app came back from the background, where
   `closeGravixStandbys()` closed them, and nothing re-warmed), the request at
   the tap differs from the warmed one (name, `canPublish`), or the connect
-  hook dialled `target.url` itself instead of `GravixPrejoin.defaultConnect`.
+  hook dialled the room itself instead of `GravixPrejoin.defaultConnect`.
 - `dead` / `expired`: the socket was opened but closed under the app (network
   change, carrier NAT) or was older than about 110 s: the list stopped
   re-warming (see `startListWarm`).
@@ -704,8 +753,8 @@ const beauty = new GravixBeautyEffect({ licenseToken }); // null = watermark
 beauty.preload();                                         // when the screen opens
 await GravixBeautyEffect.ensurePack(onProgress);          // gravixEffectsPack=models: download on first use
 const camera = new GravixRoomCamera(room, { videoEffect: beauty });
-await camera.connect(url, token);             // join; the camera opens during the connect, published when up
-// (or: await room.connect(url, token); await camera.setCameraEnabled(true);)
+await camera.connect(token);                  // join; the camera opens during the connect, published when up
+// (or: await room.connect(token); await camera.setCameraEnabled(true);)
 await camera.setVideoEffectParams({ look: 'glow' });
 await camera.setVideoEffectParams({ tone: { smoothness: 0.7 } });
 await camera.setVideoEffectParams({ lut: 'rose' });      // bright|cool|fade|identity|natural|rose, or lutBytes (base64 PNG); null resets
@@ -788,8 +837,7 @@ cd example/ios && pod install && xcodebuild -workspace GravixRtcReactNativeExamp
   -scheme GravixRtcReactNativeExample -sdk iphonesimulator -configuration Debug build
 ```
 
-The example app (`example/`) joins a room with a server URL and a join token
-and shows participants, speaking state, mic/camera/speaker controls and video,
+The example app (`example/`) joins a room with a join token only and shows participants, speaking state, mic/camera/speaker controls and video,
 the beauty effects panel (`example/src/EffectsPanel.tsx`) and the beauty
 baseline device harness (`example/src/BeautyBaseline.tsx`, started with
 `am start --es role beauty ...`).

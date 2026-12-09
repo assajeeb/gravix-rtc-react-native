@@ -37,7 +37,7 @@ Pod::Spec.new do |s|
     # The audio cores run on the real-time capture thread: optimised in Debug too.
     "GCC_OPTIMIZATION_LEVEL" => "2",
   }
-  s.frameworks   = "AVFAudio", "AVKit", "AVFoundation", "AudioToolbox", "CoreML", "Accelerate"
+  s.frameworks   = "AVFAudio", "AVKit", "AVFoundation", "AudioToolbox", "CoreML", "Accelerate", "Network"
 
   # The WebRTC framework react-native-webrtc 155 links (RTCAudioSession,
   # RTCAudioSessionConfiguration), same constraint as its podspec. Not the

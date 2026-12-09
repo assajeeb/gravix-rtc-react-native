@@ -10,6 +10,8 @@
 #import <AVKit/AVKit.h>
 #import <WebRTC/WebRTC.h>
 #import <UIKit/UIKit.h>
+#import <Network/Network.h>
+#import <os/lock.h>
 
 // AllowBluetoothHFP is the iOS 26 SDK name of AllowBluetooth (same value); older Xcode only has the old one.
 #if defined(__IPHONE_26_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_26_0
@@ -18,7 +20,7 @@
 #define GX_ALLOW_BLUETOOTH_HFP AVAudioSessionCategoryOptionAllowBluetooth
 #endif
 
-static NSString *const kGravixNativeVersion = @"0.7.1";
+static NSString *const kGravixNativeVersion = @"0.8.0";
 
 /// Keep in sync with NATIVE_FEATURES in src/unsupported.ts and the Android module.
 static NSArray<NSString *> *GravixNativeFeatures(void)
@@ -83,6 +85,61 @@ static AVAudioSessionCategoryOptions GravixAudioCategoryOptionsFromStrings(NSArr
   return result;
 }
 
+// 0.8.0: network type for the region measurement (src/features/autoRegion.ts).
+// One NWPathMonitor for the process, started on the first read; the latest path
+// is kept under a lock so the synchronous read never waits on the monitor queue.
+static os_unfair_lock gGxPathLock = OS_UNFAIR_LOCK_INIT;
+static NSString *gGxPathType = @"unknown";
+static BOOL gGxPathVpn = NO;
+// held here: under ARC a monitor kept only by the dispatch_once block's local is released
+// once the block returns, and the path would stay "unknown"
+static nw_path_monitor_t gGxPathMonitor = nil;
+
+static void GravixStartPathMonitor(void)
+{
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    nw_path_monitor_t monitor = nw_path_monitor_create();
+    gGxPathMonitor = monitor;
+    dispatch_queue_t queue =
+        dispatch_queue_create("com.gravitycompile.gravixrtc.path", DISPATCH_QUEUE_SERIAL);
+    nw_path_monitor_set_queue(monitor, queue);
+    nw_path_monitor_set_update_handler(monitor, ^(nw_path_t path) {
+      NSString *type = @"unknown";
+      BOOL vpn = NO;
+      if (nw_path_get_status(path) != nw_path_status_satisfied) {
+        type = @"none";
+      } else if (nw_path_uses_interface_type(path, nw_interface_type_wifi)) {
+        type = @"wifi";
+      } else if (nw_path_uses_interface_type(path, nw_interface_type_wired)) {
+        type = @"ethernet";
+      } else if (nw_path_uses_interface_type(path, nw_interface_type_cellular)) {
+        type = @"cellular";
+      }
+      // a VPN tunnel shows as an "other" interface (utun) next to the real link
+      if (![type isEqualToString:@"none"] &&
+          nw_path_uses_interface_type(path, nw_interface_type_other)) {
+        vpn = YES;
+      }
+      os_unfair_lock_lock(&gGxPathLock);
+      gGxPathType = type;
+      gGxPathVpn = vpn;
+      os_unfair_lock_unlock(&gGxPathLock);
+    });
+    nw_path_monitor_start(monitor);
+    // kept for the process lifetime (gGxPathMonitor): never cancelled
+  });
+}
+
+static NSDictionary *GravixNetworkState(void)
+{
+  GravixStartPathMonitor();
+  os_unfair_lock_lock(&gGxPathLock);
+  NSDictionary *state = @{ @"type" : gGxPathType, @"vpn" : @(gGxPathVpn) };
+  os_unfair_lock_unlock(&gGxPathLock);
+  return state;
+}
+
 @implementation GravixRtc
 
 
@@ -109,6 +166,19 @@ RCT_EXPORT_MODULE(GravixRtc)
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(getCapabilities)
 {
   return [self gravixCapabilities];
+}
+#endif
+
+#ifdef RCT_NEW_ARCH_ENABLED
+- (NSDictionary *)getNetworkState
+{
+  return GravixNetworkState();
+}
+#else
+// Synchronous in the spec (returns the map, not a promise).
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(getNetworkState)
+{
+  return GravixNetworkState();
 }
 #endif
 
